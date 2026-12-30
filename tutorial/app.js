@@ -39,7 +39,11 @@ function bars(a){return a.map(([k,v,c])=>'<div><span>'+k+'</span><div class="lin
 const chapters=[...document.querySelectorAll('section')], headings=['','SETUP','FIRST PREDICTION','DATA EXPLORER','SAMPLING','ERROR ANALYSIS','TOP K','BENCHMARK','ABLATION','EXPERIMENT','ESTIMATOR API','REPRODUCTION'];
 chapters.forEach((el,i)=>{
  const n=String(i).padStart(2,'0');
- if(i){const a=document.createElement('div');a.className='kicker';a.textContent=n+'　/　'+headings[i];el.prepend(a)}
+ if(i){const a=document.createElement('div');a.className='kicker';a.textContent=n+'　/　'+headings[i];const source=document.createElement('span');
+  const historic=['data','sampling','evaluation','top','ranking','features'].includes(el.id);
+  source.className=historic?'tag archive':'tag';
+  source.textContent=historic?'v0.84 归档':(el.id==='audit'?'v0.85 核验':'v0.85 实操');
+  a.append(source);el.prepend(a)}
  if([0,3,7,9].includes(i))$('links').insertAdjacentHTML('beforeend','<p>'+({0:'起步',3:'探索数据与结果',7:'对照实验',9:'动手复现'})[i]+'</p>');
  $('links').insertAdjacentHTML('beforeend','<a href="#'+el.id+'"><span>'+n+'</span>'+el.dataset.title+'</a>');
  $('mobile').add(new Option(n+' '+el.dataset.title,el.id));
@@ -56,9 +60,9 @@ window.addEventListener('scroll',track,{passive:true});$('mobile').onchange=()=>
 for(const el of document.querySelectorAll('[data-code]'))code(el,el.dataset.code+'.py',scripts[el.dataset.code]);
 function setup(win){
  const py=win?'.\\.venv\\Scripts\\python.exe':'.venv/bin/python';
- const src='https://github.com/yngcan/tcbench/archive/refs/tags/v0.84.zip';
+ const src='https://github.com/yngcan/tcbench/archive/refs/tags/v0.85.zip';
  const venv=(win?'py -3.10':'python3.10')+' -m venv .venv\n';
- code('setup',win?'PowerShell':'Terminal',venv+py+' -m pip install "'+src+'"\n'+py+' first.py\n'+py+' seven.py',false);
+ code('setup',win?'PowerShell':'Terminal',venv+py+' -m pip install "'+src+'"\n'+py+' first.py\n'+py+' seven.py\n'+py+' check.py',false);
  code('extra',win?'PowerShell':'Terminal',py+' -m pip install "tcbench[all] @ '+src+'" "matplotlib>=3.6,<3.10"\n'+py+' -m pip freeze > environment.txt',false);
  for(const b of $('platform').children)b.classList.toggle('on',win===(b.dataset.os==='win'));
 }
@@ -66,19 +70,32 @@ for(const b of $('platform').children)b.onclick=()=>setup(b.dataset.os==='win');
 options('field',titles);options('sm',models,'LR');options('sk',metrics,'ap');options('cm',detail,'LR');options('cs',scopes,'full');
 options('rs',scopes,'full');options('rk',metrics,'ap');options('ma',models,'LR');options('mb',models,'MLP');options('ak',Object.fromEntries(primary.map(k=>[k,metrics[k]])),'ap');
 options('family',families,'machine_learning');options('model',models.filter(m=>configs[m][0]===val('family')),'LR');
+function demoResults(){
+ const row=payload.demo.find(r=>r.scope===val('demoScope'));
+ put('demoFacts',stats([['候选技术对',num(row.n)],['正例占比',pct(row.pos/row.n,2)],['AP',pct(row.ap)],['F1',pct(row.f1)]]));
+ put('demoSummary',table(['Precision','Recall','ROC-AUC','Precision@10','Recall@10','TP','FP','TN','FN'],[
+  [pct(row.precision),pct(row.recall),pct(row.roc_auc),pct(row.precision_at_10),pct(row.recall_at_10),...['tp','fp','tn','fn'].map(k=>num(row[k]))]
+ ]));
+}
+options('demoScope',scopes,'random_1');
+$('demoScope').onchange=demoResults;
+$('demoSave').onclick=()=>exportRows('TC_Bioinformatics_LR_085_seed42',payload.demo);
+demoResults();
+
 let isPositive=true;
 function network(){
  const d=fields[ids[0]],r=d.cases[isPositive?0:1];
  txt('netTitle',titles[ids[0]]+' · CN = '+r.common.length);
+ $('positive').setAttribute('aria-pressed',String(isPositive));$('negative').setAttribute('aria-pressed',String(!isPositive));
  $('positive').classList.toggle('on',isPositive);$('negative').classList.toggle('on',!isPositive);
  let s='<svg viewBox="0 0 420 208" role="img" aria-label="两端节点在历史图中有三个共同邻居">';
- for(const y of [25,90,155])s+='<path d="M55 91L210 '+y+'L365 91" stroke="#79b2a8" stroke-width="1.8" fill="none"/>';
+ for(const y of [25,90,155])s+='<path d="M55 91L210 '+y+'L365 91" stroke="#72b2b0" stroke-width="1.8" fill="none"/>';
  s+='<path d="M55 91Q210 303 365 91" stroke="#fac181" stroke-dasharray="4 5" stroke-width="2" fill="none"/>';
- const node=(x,y,r,color,label,off)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+color+'"/><text x="'+x+'" y="'+(y+off)+'" text-anchor="middle" font-size="13" font-weight="550" fill="#fff" stroke="#0d3f40" stroke-width="5" paint-order="stroke" font-family="monospace">'+label+'</text>';
- s+=node(55,91,11,'#f4b774',r.a,-20)+node(365,91,11,'#f4b774',r.b,-20);
+ const node=(x,y,r,color,label,off)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+color+'"/><text x="'+x+'" y="'+(y+off)+'" text-anchor="middle" font-size="13" font-weight="550" fill="#fff" stroke="#071f34" stroke-width="5" paint-order="stroke" font-family="monospace">'+label+'</text>';
+ s+=node(55,91,11,'#26dec9',r.a,-20)+node(365,91,11,'#ff9949',r.b,-20);
  r.common.forEach((name,i)=>s+=node(210,25+i*65,7,'#82dac1',name,21));
  put('net',s+'</svg>');
- txt('netText','虚线是待预测的技术对。两端在 '+(d.test_window[0]-1)+' 年底有 3 个共同邻居，'+span(d.test_window)+' 年'+(isPositive?'首次共现。':'没有共现。')+'切换样例，比较相同 CN 分数的两种结果。');
+ txt('netText','虚线是待预测的技术对。两端在 '+(d.test_window[0]-1)+' 年底有 3 个共同邻居，'+span(d.test_window)+' 年'+(isPositive?'首次共现。':'没有共现。')+'');
  code('pairCode','inspect_pair.py','from pathlib import Path\nimport tcbench as tc\n\nds = tc.Dataset(Path(__file__).resolve().parent / "TC_Bioinformatics", windows=[(2016,2017),(2018,2019),(2020,2021)])\ng = ds.test_graph\nj = '+r.index+'\nu, v = ds.test_pairs[j]\nshared = sorted(set(g.g[u]) & set(g.g[v]))\nprint(g.codes[u], g.codes[v], [g.codes[i] for i in shared])\nprint("CN:", len(shared), "Observed:", int(ds.test_labels[j]))\n');
 }
 $('positive').onclick=()=>{isPositive=true;network()};$('negative').onclick=()=>{isPositive=false;network()};
