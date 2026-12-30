@@ -1,92 +1,108 @@
-<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>tcbench v0.84 · 技术会聚预测交互教程（合成数据版）</title>
-<meta name="description" content="用 32 个虚构技术节点学习首次共现预测。交互探索时间划分、负采样、PR 与 ROC 曲线、阈值和 29 个模型的 Python 示例。">
-<link rel="canonical" href="https://yngcan.github.io/tcbench/tutorial/">
-<link rel="stylesheet" href="style.css">
-<script src="synthetic.js" defer></script><script src="app.js" defer></script>
-</head>
-<body>
-<header><div>
-<a class="logo" href="#intro"><svg width="31" height="33" viewBox="0 0 36 36" aria-hidden="true"><path d="M7 9L28 14L13 29ZM7 9L13 29" fill="none" stroke="#0a7064" stroke-width="2.4"/><g fill="#007667"><circle cx="7" cy="9" r="5.8"/><circle cx="13" cy="29" r="5"/></g><circle cx="28" cy="14" r="6.5" fill="#e69a53"/></svg>tcbench</a>
-<span class="tag">v0.84</span><span class="mini wide">交互式使用教程</span><div class="fill"></div>
-<span class="edition">合成数据版</span><select id="mobile" aria-label="跳转章节"></select>
-<a class="btn wide" href="https://github.com/yngcan/tcbench/releases/tag/v0.84">GitHub ↗</a>
-<button class="wide" id="print">打印教程</button></div><i id="progress"></i></header>
-<noscript>请开启 JavaScript 查看交互图表。也可访问 <a href="https://github.com/yngcan/tcbench/blob/v0.84/examples/synthetic.py">Python 合成示例</a>。</noscript>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tcbench v0.84 交互教程 · 生物信息学实操与五领域比较</title>
+<link rel="stylesheet" href="style.css"><link rel="canonical" href="https://yngcan.github.io/tcbench/tutorial/"><meta name="description" content="用真实的生物信息学 CPC 共现网络复现首次连接预测，比较 29 个模型在五个技术领域和七种测试口径下的表现。"></head><body>
+<header><div><a class="logo" href="#intro"><svg width="31" height="33" viewBox="0 0 36 36" aria-hidden="true"><path d="M7 9L28 14L13 29ZM7 9L13 29" fill="none" stroke="#0a7064" stroke-width="2.4"/><g fill="#007667"><circle cx="7" cy="9" r="5.8"/><circle cx="13" cy="29" r="5"/></g><circle cx="28" cy="14" r="6.5" fill="#e69a53"/></svg>tcbench</a><span class="tag">v0.84</span><span class="mini wide"><a href="https://github.com/yngcan/tcbench/releases/tag/v0.84">GitHub ↗</a></span><div class="fill"></div><select id="mobile" aria-label="跳转章节"></select><label><span>对比领域　</span><select id="field" aria-label="对比领域"></select></label><button class="wide" id="print">打印教程</button></div><i id="progress"></i></header>
 <div class="frame"><aside><nav id="links" aria-label="教程章节"></nav></aside><main>
 <section id="intro" data-title="学习路线">
-<div class="hero"><div><div class="kicker">TCBENCH　/　SYNTHETIC NETWORK</div>
-<h1>二元技术会聚预测</h1>
-<p class="lead">两项技术过去从未一起出现，下一年会首次组合吗？用 32 个虚构节点，跟着一对候选技术走完建图、预测与评估的全过程。</p>
-<div class="actions"><a class="btn primary" href="#install">运行第一个模型 ↓</a><a class="btn" href="#evaluation">试调预测阈值</a></div>
-<p class="hint">图表可直接操作。本站只用合成数据，所有分数仅供教学，无法推断真实专利上的模型表现。</p></div>
-<div class="network"><div class="row"><strong>同样的共同邻居数</strong><div class="pill"><button class="on" id="positive">有新边</button><button id="negative">无新边</button></div></div>
-<div id="net"></div><p id="netText" aria-live="polite"></p></div></div>
-<div class="trio"><a class="stat" href="#data"><b>01　确定预测范围</b><p>为什么 496 种组合里只有 432 对需要预测？</p></a><a class="stat" href="#sampling"><b>02　改变负例比例</b><p>预测分数不变，精确率为什么变了？</p></a><a class="stat" href="#builder"><b>03　生成实验脚本</b><p>从 29 个模型中选择，下载可独立运行的 Python 代码。</p></a></div>
+<div class="hero"><div><div class="kicker">TCBENCH　/　CPC MAIN GROUPS</div><h1>二元技术会聚预测</h1>
+<p class="lead">两项技术从未出现在同一件授权专利中，未来两年会首次相遇吗？用生物信息学的真实 CPC 共现网络训练第一个模型，再到五个领域比较 29 个模型的预测表现。</p>
+<div class="actions"><a class="btn primary" href="tcbench-0.84-bioinformatics.zip" download>下载生物信息学示例 ↓</a><a class="btn" href="#install">开始复现</a><a class="btn" href="#ranking">五领域比较</a></div>
+<p class="hint">右上角可切换分析领域。首页示例与本地训练固定使用生物信息学数据。交互图表可直接浏览。</p></div>
+<div class="network"><div class="row"><strong id="netTitle"></strong><div class="pill"><button id="positive">发生共现</button><button id="negative">未发生</button></div></div>
+<div id="net"></div><p id="netText"></p></div></div>
+<div class="trio"><a class="stat" href="#data"><b>01　核对数据</b><p>逐年追踪首次共现，确认分母。</p></a><a class="stat" href="#builder"><b>02　构建实验</b><p>从 29 个模型中选择，生成脚本。</p></a><a class="stat" href="#ranking"><b>03　比较证据</b><p>切换指标、检查排名和误报。</p></a></div>
+<details><summary>查看五领域的建图、训练、验证与测试年份</summary><p>本教程使用 tcbench 0.84 发行包及其五领域复测，保留每个领域自己的时间窗口。生物信息学旧版 2024–2025 年的 391 对与本版 2022–2023 年的 770 对不能直接比较。GT、GraphGPS、GAE、VGAE 在 v0.84 有实现调整。重新拟合新模型并记录完整参数，避免沿用旧权重。</p><div id="calendars"></div></details>
 </section>
-<section id="install" data-title="安装与检查"><h2>安装公开版 tcbench</h2>
-<p>准备好 Git 和 Python 3.10，在终端中执行以下命令。也可下载 <a href="https://github.com/yngcan/tcbench/archive/refs/tags/v0.84.zip">v0.84 源码 ZIP</a>，解压并进入项目目录后从第三行开始。网页交互无需安装 Python。</p>
+<section id="install" data-title="安装与检查"><h2>安装与环境检查</h2>
+<p>下载并解压<a href="tcbench-0.84-bioinformatics.zip" download>生物信息学示例包</a>，在能同时看到 <code>first.py</code> 和 <code>TC_Bioinformatics</code> 文件夹的目录中打开终端。以下命令会用 Python 3.10 创建独立环境，从 GitHub 安装 v0.84，然后依次运行入门示例和七种口径的评测。首次安装需要联网。</p>
 <div class="pill" id="platform"><button class="on" data-os="mac">macOS / Linux</button><button data-os="win">Windows PowerShell</button></div><div id="setup"></div>
-<div class="out">tcbench 0.84 | 29 models
-Full pool: 432 candidates, 16 new links
-Average precision: 0.1046</div>
-<p class="hint">这三行来自公开示例。不同数值库可能导致末位差异。请在刚创建的虚拟环境中运行后续脚本。</p>
-<details><summary>安装图模型、表示学习和 XGBoost 的可选依赖</summary><p>在刚才的目录中执行。只试用 LR、CN 和 RA 时，基本依赖即可。</p><div id="extra"></div></details>
+<p class="hint">以采样种子 42 跑 LR，随机 1∶1 的 AP 应约为 90.12%，全候选的 AP 约为 12.81%。执行其他脚本时，用上方命令中的同一个 Python 解释器。</p>
+<details><summary>需要 PyG、网络表示学习或 XGBoost 时</summary><p>图模型需要 PyTorch 和 PyG。为方便切换算法，安装完整依赖。只需画图时，可在虚拟环境中单独运行 <code>python -m pip install "matplotlib&gt;=3.6,&lt;3.10"</code>。</p><div id="extra"></div><p>不同架构的 PyTorch、PyG 和线性代数库可能产生浮点差异，建议记录 Python 版本、依赖清单和线程数。</p></details></section>
+<section id="first" data-title="第一次预测"><h2>用 LR 跑通第一次预测</h2><p>用 2015–2021 年的生物信息学共现记录预测 2022–2023 年首次连接的技术对。“首次”以本领域从 2015 年开始的观测为限。<code>prepare()</code> 返回按时间划分的训练样本、验证样本和测试样本。模型只在训练数据上拟合，验证集用来确定分类阈值。默认测试为随机 1∶1。</p>
+<div data-code="first"></div>
+<div class="out">TC_Bioinformatics　·　2022–2023　·　seed 42
+1,540 对候选，其中 770 对为正例
+F1  80.59%　 AP  90.12%　 ROC-AUC  89.87%
+Precision@10  100%　 Recall@10  1.30%</div>
+<p class="call"><b>先读分母。</b> 前 10 对都命中时，Precision@10 是 10 ÷ 10，Recall@10 是 10 ÷ 770。若改在 90,653 对全候选上评测，同一次 LR 的 AP 为 12.81%。<a href="#sampling">去看候选集发生了什么变化 →</a></p>
+<p class="hint">入门示例与脚本生成器都读取示例包中的三张年度网络表。下方的年度统计、评测结果和阈值分析可切换领域。</p></section>
+<section id="data" data-title="年度数据与建图"><h2>从年度共现中找出正样本</h2>
+<p>按 CPC 大组建立无向图。同一对编码一年只保留一行，权重记录共现次数。预测窗口开始前已经出现的编码构成节点集，两端均已知、过去未连边的技术对进入候选集。</p>
+<div class="box"><div class="row"><h3 class="ft"></h3><button id="annualSave">导出年度表</button></div>
+<div id="timeline" class="tools"></div><div id="facts" class="stats"></div>
+<div class="mini" id="legend"></div><div id="years"></div><p class="mini">绿色底纹表示测试期。初始建图期不计正样本。表中“新节点”一列统计涉及新节点的首次共现技术对。跨年重复只在首次出现时记入新增。</p>
+<div id="arithmetic" class="call"></div></div>
+<p>以生物信息学为例，<code>nodes.csv</code> 中 547 个编码构成完整字典，截至 2021 年底有连边的 438 个编码才参与测试。两年测试窗口内，第二年仍沿用期初的节点集。训练和验证也按各自窗口重建历史图。编码字典中的未来节点不能提前进入历史图。“未发生”只指目标窗口内没有观测到共现。</p>
+<details><summary>用生物信息学示例复算年度表</summary><div data-code="annual"></div></details>
+<details><summary>复查首页的生物信息学共同邻居示例</summary><p>首页按测试标签挑选两个共同邻居数相同、结果不同的候选用于说明。图中仅画两端各自通往共同邻居的边，省略其他关系。下面的索引随首页示例变化。</p><div id="pairCode"></div></details></section>
+<section id="sampling" data-title="七种测试口径"><h2>只变测试集，分数会怎样变化？</h2>
+<p>固定模型、领域和采样种子。训练、验证采用混合 1∶1。测试在同一批正例上分别抽取 1、3、7 倍负例，同类抽样逐级包含之前的候选。混合抽样将约 10% 的负例留给距离采样。Full 包含所有合格候选。</p>
+<div class="box"><div class="row"><h3 class="ft"></h3><span class="tag">seed 42</span></div><div class="tools"><label>模型 <select id="sm"></select></label><label>比较指标 <select id="sk"></select></label><button id="sampleSave">导出七组结果</button></div>
+<div id="samples"></div><div id="sampleNote" class="call"></div><p class="mini">每行的指标条按 0–100% 绘制。抽样行共用混合验证阈值，Full 行另用全候选验证阈值。带下划线的口径可跳转至相应的混淆矩阵。</p></div>
+<details><summary>混合负例如何抽取？</summary><p>历史边的长度取共现权重的倒数。用加权最短路径距离 d，在可达的负例中按 1/d 加权、不放回抽取困难样本。其余负例由随机抽样补足。举例来说，770 个正例在混合 1∶3 下匹配 2,310 个负例，其中 231 个来自困难样本配额。</p><p>GCN 和 GraphSAGE 在模型内部按配置重采训练负例，使用验证 Hits@50 选轮次。记录采样种子和模型初始化种子时，应将二者分开。</p></details>
+<details><summary>生物信息学示例只需一次拟合，即可复算六种抽样和 Full</summary><div data-code="seven"></div></details></section>
+<section id="evaluation" data-title="阈值与误报"><h2>多少预警能变成真实命中？</h2>
+<p>分类阈值决定模型会把多少候选判作正例。先按验证集的 F1 最大值选阈值，并列时取最高值。测试分数大于或等于阈值时判正。下方可回放 4 个模型的真实分数，拖动滑块观察误报和漏报的变化。</p>
+<div class="box"><div class="row"><h3 class="ft"></h3><span class="tag">seed 42</span></div>
+<div class="tools"><label>模型 <select id="cm"></select></label><label>测试口径 <select id="cs"></select></label><button id="restore">恢复验证阈值</button></div>
+<div class="row"><b id="cut"></b><span class="mini" id="source"></span></div><input id="slider" aria-label="分类阈值从严格到宽松" type="range" min="0" step="1">
+<div class="row mini"><span>高阈值 · 少报</span><span>低阈值 · 多报</span></div>
+<div class="duo"><div><div class="matrix" id="matrix"></div><p class="mini">行表示真实标签，列表示模型判断。</p></div><div id="rates" class="bars"></div></div>
+<div class="call" id="pointNote"></div>
+<div class="duo"><figure><div class="figtitle">Precision–Recall　·　<span id="apTitle"></span></div><div id="pr"></div><figcaption>横轴为召回率，纵轴为精确率。虚线是当前正例占比。</figcaption></figure><figure><div class="figtitle">ROC　·　<span id="aucTitle"></span></div><div id="roc"></div><figcaption>横轴为误报率，纵轴为召回率。对角线表示随机排序参考。</figcaption></figure></div>
+<p class="mini">橙色点随阈值移动。连续分数仅展示部分真实阈值，矩阵取对应的精确计数。AP、AUC 用全部分数计算。滑块仅用于事后分析，请勿将测试集上手选的阈值用于报告。</p>
+<div class="tools"><button id="curveSave">导出阈值与计数</button><button id="savePR">保存 PR 图</button><button id="saveROC">保存 ROC 图</button></div></div>
+<h3>为什么 AP 和 ROC-AUC 相差这么多？</h3><p>AP 按分数从高到低处理同分组，累加“本组新增召回率 × 截至本组的精确率”。AUC 比较每个正负例组合，正例分数更高记 1 分，同分记 0.5 分。负例很多时，小比例的误报也会淹没真正例。</p>
+<details id="math"><summary>用当前领域的 CN 分数逐组验算 AP 与 AUC</summary><div id="derive"></div></details>
+<details><summary>用 Matplotlib 复画生物信息学 Full 曲线</summary><p>运行后在当前目录生成 cn_full.png，并打印前 10 对候选。两幅图复用同一组预测分数。</p><div data-code="plot_cn"></div></details>
 </section>
-<section id="first" data-title="第一次预测"><h2>用逻辑回归预测新边</h2>
-<p>先看 <code>make_data()</code>。它生成一条链，再逐年增加跨越不同距离的边。<code>prepare()</code> 按时间准备训练和验证样本。模型用历史信息学习，最后对 <code>split.pool.full()</code> 的全部候选打分。</p>
-<div data-code="synthetic"></div>
-<p class="call"><b>看清分母。</b> <code>split.test</code> 默认抽取等量正负例，共 32 对。改用 <code>split.pool.full()</code> 后，保留 16 个正例和全部 416 个负例。两种 AP 对应不同的候选范围。</p>
+<section id="top" data-title="Top 10 技术对"><h2>如果只能核查十对技术，优先看哪些？</h2>
+<p>沿用上一节的模型和候选集。按分数从高到低排序，同分时按预先固定的并列键升序排列。阈值决定是否预警，前十名始终由连续分数排序确定。生物信息学可查看并导出具体技术对，其他四个领域展示命中数和并列统计。</p>
+<div class="box"><div class="row"><h3 id="topTitle"></h3><button id="topSave">导出前十名</button></div><div id="topFacts" class="stats"></div><div id="pairs"></div><p id="tieNote" class="hint"></p></div>
+<p class="call"><b>报告时注明分母。</b> 复测中的 Hits@50 是分数严格高于第 50 高负例的正样本比例。<code>tc.hits_at_k</code> 返回前 K 项的命中个数。两者定义不同。若核查预算固定为十对，优先看 Precision@10 和实际命中数。</p></section>
+<section id="ranking" data-title="五领域模型比较"><h2>按研究目标比较 29 个模型</h2>
+<p>对同一模型先取五个采样种子（42–46）的均值，再对五个领域等权平均。“当前领域”跟随顶部选择。名次按未舍入均值计算，同分并列。点击模型名可直接打开该模型的配置。</p>
+<div class="box"><div class="tools"><label>范围 <select id="region"><option value="all">五领域等权</option><option value="one">当前领域</option></select></label><label>口径 <select id="rs"></select></label><label>排序 <select id="rk"></select></label><button id="rankSave">导出排名</button></div><div id="leaders"></div><p class="mini">各领域在当前口径下的最高均值，按五个采样种子计算。正例占比按该口径的候选总数计算。癌症登月计划的测试期为一年，其余领域为两年。</p>
+<div class="call" id="rankNote"></div><div id="rank"></div><p class="mini">指标以百分数显示。首个指标列的条形按该列最高值缩放。相同测试集上的五个种子共享正例，分数波动仅反映这组重复条件。</p></div><p class="call"><b>如何读全候选结果？</b> 在 Full 下，LR 的五领域平均 AP 为 10.54%，MLP 为 10.38%，相差约 0.16 个百分点。按 F1 排序时，Katz 以 15.53% 排在首位。AP 衡量整个排序，F1 则取决于验证集选出的阈值。可以在下方按领域比较这两类指标。</p>
+<h3>同一模型在哪些条件下表现更好？</h3>
+<div class="box"><div class="row"><label>模型 <select id="hm"></select></label><b id="heatMetric"></b><button id="heatSave">导出热力图数据</button></div>
+<p class="hint">每格取五个种子的平均值。指标跟随上方排名的排序选项，热力图始终展示全部领域和七种测试口径。</p>
+<div id="heat"></div><p id="heatNote" class="call"></p>
+<details><summary>生成当前热力图的 Matplotlib 脚本</summary><p>把下载的脚本与 metrics_084.csv 放在同一目录。运行后得到 field_scopes.png，图中 R 代表随机抽样，M 代表混合抽样。</p><div id="heatCode"></div></details></div>
+<h3>均值领先，是否每个领域都领先？</h3>
+<div class="box"><div class="tools"><label>模型 A <select id="ma"></select></label><label>模型 B <select id="mb"></select></label><b id="pairMetric"></b></div><div id="delta"></div><p id="deltaNote" class="hint"></p></div>
+<details><summary>在 Python 中复算五领域均值与配对差值</summary><p>将 compare.py 和 metrics_084.csv 放在同一目录。脚本以 Full AP 比较 LR 与 MLP，可自行替换指标和名称。</p><div data-code="compare"></div></details></section>
+<section id="features" data-title="特征消融与摘要"><h2>摘要信息有没有带来增益？</h2>
+<p>保留 LR 的模型配置、窗口与采样种子，分别训练三套特征。每套都从自己的 Full 验证分数确定分类阈值。这组补充实验包含 5 个领域 × 5 个种子 × 3 套输入，共 75 次拟合。</p>
+<div class="trio"><div class="stat"><b>5 列 · 网络结构</b><p>CN、AA、RA、Jaccard 和 PA。除 Jaccard 外均取 log(1+x)。</p></div><div class="stat"><b>14 列 · LR 默认</b><p>再加度、强度、活跃年数的两端极值，以及同部、同大类、同小类。</p></div><div class="stat"><b>15 列 · 摘要相似度</b><p>在 14 列上增加两端历史摘要向量的余弦相似度。</p></div></div>
+<div class="box"><div class="row"><h3>LR · Full 特征对照</h3><label>指标 <select id="ak"></select></label></div><div id="ab"></div><div id="abNote" class="call"></div><button id="abSave">导出 75 次实验</button></div>
+<p>只有 14 → 15 列的对照单独增加了摘要余弦。5 → 14 列同时增加了九列，无法据此把变化归给某一列。历史摘要使用 all-MiniLM-L6-v2 的 384 维向量，缺少编码器预训练截止时间，分类也可能经过回溯修订，结论限于这批数据上的回溯比较。</p>
+<p class="hint">可下载 75 条消融评测记录，复算各组均值与增益。示例包仅含生物信息学共现网络，未提供专利原文和摘要向量，因此无法在本地重训语义特征版本。</p>
+
 </section>
-<section id="data" data-title="年度数据与建图"><h2>从历史图找出候选对</h2>
-<p>节点代号以 T 开头，模仿分类号的层级结构，不对应任何真实 CPC 分类。每条记录表示两个节点在该年共同出现一次。模拟年份只用于表示先后顺序。</p>
-<div class="box"><div class="row"><h3>四年合成网络</h3><label>观测到 <select id="year" aria-label="观测截止年份"></select></label></div>
-<div id="map"></div><div id="mapStats" class="stats"></div>
-<div id="years"></div><div class="actions"><button id="nodeCSV">下载节点表</button><button id="historyCSV">下载历史边</button><button id="testCSV">下载测试边</button></div></div>
-<p>预测 2023 年时，只能用截至 2022 年底的网络。32 个节点共有 32 × 31 ÷ 2 = 496 个无向对。排除已有的 64 条边，剩下 432 个候选。2023 年有 16 对首次连接，正例率为 3.70%。</p>
-<details><summary>如何避免把未来的连接带入历史？</summary><p>训练用 2020 年的图预测 2021 年，验证用截至 2021 年的图预测 2022 年，测试用截至 2022 年的图预测 2023 年。节点必须在预测前出现过。只要一个组合在观测历史中连过，就不再进入首次连接任务。窗口内没有连边也不意味着它永远不会连边。</p></details>
+<section id="builder" data-title="算法与脚本生成"><h2>挑选模型，生成自己的实验</h2>
+<p>选择模型、输入方式和采样种子，生成生物信息学的七种口径评测脚本。将脚本下载到 <code>first.py</code> 同一目录，用安装步骤创建的解释器运行。比较其他领域的结果，请回到<a href="#ranking">五领域模型比较</a>。</p>
+<div class="box"><div class="row"><h3>生物信息学 · 2022–2023</h3><button id="reset">恢复 LR 默认</button></div>
+<div class="tools"><label>家族 <select id="family"></select></label><label>算法 <select id="model"></select></label><label>采样种子 <select id="seeds"><option value="one">42</option><option value="all">42–46</option></select></label></div>
+<div class="tools"><label>输入 <select id="fusion"></select></label><label id="dims">节点维数 <select id="dim"><option>32</option><option selected>64</option><option>128</option><option>384</option></select></label><label id="mechs">融合 <select id="mech"><option value="concat">直接拼接</option><option value="projection">独立投影</option><option selected value="gated">门控融合</option></select></label></div>
+<p id="modelInfo" class="call"></p><details><summary>查看默认参数与本次覆盖项</summary><pre class="out" id="config"></pre></details>
+<div id="program"></div><p class="mini">脚本在本地拟合并打印各口径五项指标与混淆矩阵计数。SEAL 等子图模型遍历全候选可能耗时较长，首次尝试推荐 CN 或 LR。页面不在浏览器内训练模型。</p></div>
+<details><summary>v0.84 的四个模型，哪些对照值得做？</summary><p>GT 和 GraphGPS 可设 <code>variant="legacy_083"</code> 对照旧实现。GraphGPS 默认启用局部分支，<code>normalization="auto"</code> 在当前变体采用 BatchNorm。单独改为 <code>normalization="layer"</code>，或单独关闭 <code>local</code>，可以分开检查归一化与局部传播。GAE 和 VGAE 可在固定特征、候选和验证选模规则后比较确定性与变分表示。</p><p>四者支持按验证 AP、Hits@20 或 Hits@50 选模。验证负例数需不少于 K。SEAL 默认提取两跳子图，使用 DRNL 标记和排序池化，sort_k 为 0.6。比较时固定候选顺序和批大小。</p></details></section>
+<section id="api" data-title="统一接口与 PyG"><h2>把实验接入自己的代码</h2>
+<p><code>fit</code> 拟合模型，<code>decision_function</code> 给出用于排序的分数，<code>predict</code> 按阈值输出类别，<code>score</code> 返回 AP。CN 的原始分数是共同邻居数量，跨模型不宜统一使用 0.5 作为阈值。</p>
+<details><summary>scikit-learn 风格 · 克隆、无标签候选输入与保存模型</summary><p>尚未知道结果时，传入 <code>PairInput</code> 或 <code>sample.X</code> 即可。代码同时查看 默认的 14 列技术对特征。只加载自己保存或来源可信的模型。</p><div data-code="api"></div></details>
+<details><summary>PyG 风格 · 观察图和监督边分离</summary><p><code>edge_index</code> 用于历史图消息传递，<code>edge_label_index</code> 是待打分的技术对。切勿把待预测的新边补入历史图。下面只跑两轮以检查接口，正式对比请使用脚本生成器的默认配置。</p><div data-code="pyg"></div></details>
+<details><summary>导入自有 CSV 数据</summary><p><code>nodes.csv</code> 使用 node_id,cpc 两列，节点编号从 0 连续递增，编码唯一。<code>train.csv</code> 和 <code>test.csv</code> 使用 source,target,year,weight 四列，要求 source &lt; target、权重为正整数、同一年同一对仅一行。按年度保存全部正权重观测，保留跨年重复。负例由采样器生成。</p><p>本小节另用一组临时生成的模拟记录演示 CSV 格式。替换为自己的目录和历史窗口后，测试年份从 test.csv 推断。请独立检查输入文件和时间窗口。</p><div data-code="custom"></div></details>
 </section>
-<section id="sampling" data-title="正负样本与七种口径"><h2>只改变候选范围，分数会怎样？</h2>
-<p>训练与验证都使用混合 1∶1 抽样，采样种子为 42。将同一次拟合得到的分数用于下表全部七种测试口径。随机抽样均匀选择负例，混合抽样额外按网络距离挑选较难区分的负例。</p>
-<div class="box"><div class="row"><label>模型 <select id="sm"></select></label><button id="sampleCSV">导出七种口径</button></div><div id="samples"></div><p id="sampleNote" class="call"></p><p class="mini">点击口径名称查看对应的阈值和曲线。六个抽样集合共用混合验证集阈值，Full 单独采用完整验证候选选出的阈值。</p></div>
+<section id="audit" data-title="复现与自测"><h2>复核结果，记录实验条件</h2>
+<p>在解压目录中使用上文的虚拟环境执行 <code>python check.py</code>。脚本核验三张生物信息学网络表的校验值，重跑 LR（种子 42），逐项核对七种口径的五项指标与混淆矩阵。下方还可下载五个领域的评测表，独立复算排名。</p>
+<div class="box"><h3>练习 · 先判断，再展开答案</h3>
+<details><summary>随机 1∶1 换到 1∶7，为什么 TP 没变？</summary>同一领域、模型和种子下，六个抽样集合保留相同正例、相同分数和同一个阈值。TP、FN 和召回率由此固定，增加负例会影响 FP、精确率和 F1。Full 会重新采用完整验证候选选出的阈值。</details>
+<details><summary>为什么不能用五个种子当作五次独立的未来预测？</summary>五次复用同一时间窗口和正例，只改变采样。若要检验跨时间稳定性，应事先锁定新窗口并重新构建历史图。重复查阅同一测试集再挑选模型可能产生选择偏差。</details>
+<details><summary>如何写一段可复核的结果描述？</summary><p id="report"></p><button id="copyReport">复制这段描述</button></details>
+<details><summary>常见问题与数据来源</summary><p>若导入后版本不对，请核对解释器、安装包名和当前文件夹是否有同名 tcbench.py。若校验失败，请检查三张网络表、SHA256SUMS 和 lr_seed42.csv 是否来自同一个示例包。若难例不足，请重新审视比例并报告变更。图模型依赖报错时核对 PyTorch、PyG 与可选组件版本。</p>
+<p>本页使用 v0.84 五领域 29 模型复测归档。共 725 组模型与采样组合，每组评估 7 种候选范围。已从冻结索引、并列键和逐对分数核对计数及指标，并补算 Top 10。各项比率均为 0 到 1 的比值，在图表中转为百分数。另行拟合的 LR 特征消融单独列出。曲线和前十名仅覆盖种子 42 的 CN、LR、SEAL 和 GraphGPS。</p><p>生物信息学示例源于 PatentsView 和美国专利商标局（USPTO）的美国授权专利分类记录，按授权年份聚合为 CPC 大组网络。另四个领域提供统计与评测结果。页面与示例包均不含专利原文或摘要向量。</p></details>
+</div><div class="actions"><button id="metricsSave" class="primary">下载全部 5,075 条记录</button><button id="checkSave">下载核验脚本</button><a href="#intro">返回顶部 ↑</a></div>
 </section>
-<section id="evaluation" data-title="阈值与误报"><h2>移动阈值，观察漏报和误报</h2>
-<p>分数达到阈值就预测为正。滑块改变的是测试期回放，正式报告应使用事先在验证集上选出的阈值。下方的橙点会随阈值移动。</p>
-<div class="box"><div class="tools"><label>模型 <select id="cm"></select></label><label>口径 <select id="cs"></select></label><button id="restore">恢复验证阈值</button></div>
-<div id="cutText"></div><input id="slider" aria-label="预测阈值从严格到宽松" type="range" min="0" step="1"><div class="row mini"><span>严格 · 少报</span><span>宽松 · 多报</span></div>
-<div class="duo"><div id="matrix" class="matrix"></div><div class="stats" id="metrics"></div></div>
-<div id="warning" class="call" aria-live="polite"></div><div class="duo"><figure><div class="row"><b>Precision–Recall</b><span id="apTitle"></span></div><div id="pr"></div></figure><figure><div class="row"><b>ROC</b><span id="aucTitle"></span></div><div id="roc"></div></figure></div>
-<p class="mini">PR 图横轴为召回率，虚线为正例率。ROC 图横轴为误报率，对角线为随机排序参考。相同分数一起纳入。没有正预测时，图上采用召回率 0、精确率 1 的起点，指标框显示空值。</p>
-<div class="actions"><button id="curveCSV">导出阈值与计数</button><button id="savePR">保存 PR 图</button><button id="saveROC">保存 ROC 图</button></div></div>
-<details><summary>为什么移动阈值后，AP 和 ROC-AUC 不变？</summary><p>混淆矩阵只统计一个决策阈值下的结果。AP 按召回率的增量加权累加各分数段的精确率。ROC-AUC 衡量正例排在负例之前的概率，并列计半。改变单个阈值不会改变整体排序。</p></details>
-</section>
-<section id="top" data-title="优先核查哪些组合"><h2>如果只能核查 K 对技术</h2><p>沿用上一节的模型和候选范围，按预测分数从高到低取前 K 对。分数并列时用采样器给出的固定顺序。这里的命中数只与排序和 K 有关。</p>
-<div class="box"><div class="row"><strong id="topTitle"></strong><label>核查数量 <select id="k"></select></label><button id="topCSV">导出当前名单</button></div><div id="topStats" class="stats"></div><div id="topTable"></div></div>
-</section>
-<section id="ranking" data-title="模型比较"><h2>比较同一张合成图上的 29 个模型</h2>
-<p>切换口径或排序指标。每个模型仅运行一次，训练样本很少，结果对并列分数和采样很敏感。排名用来练习比较方法，不能用于评价真实技术领域的模型优劣。</p>
-<div class="box"><div class="tools"><label>测试范围 <select id="rs"></select></label><label>排序依据 <select id="rk"></select></label><button id="rankCSV">导出比较表</button></div><div id="rank"></div><p class="mini">点击模型名可打开对应的实验脚本。指标为未调整测试阈值时的结果。模型配置见下方生成器。</p></div>
-</section>
-<section id="features" data-title="特征消融"><h2>哪些特征改变了 LR 的排序？</h2>
-<p>保留同一组训练、验证和测试候选，只替换输入特征后重新拟合。每个版本都在完整验证集上独立选阈值，测试均使用 Full 口径。</p><div id="ab"></div><p class="hint">结构特征包括 CN、AA、RA、Jaccard 和 PA。节点特征包括度、强度、活跃年数的两端极值。层级特征比较三个前缀。虚构代号按编号分组，层级可能反映生成规则，不具有真实技术语义。</p>
-</section>
-<section id="builder" data-title="实验脚本生成"><h2>下载自己的预测脚本</h2>
-<p>选择模型后即可复制或下载独立脚本。脚本自行生成合成网络，拟合一次，再输出七种口径。种子 42 对应本页示例。其他种子需要在本地运行。</p>
-<div class="box"><div class="tools"><label>家族 <select id="family"></select></label><label>模型 <select id="model"></select></label><label>采样种子 <select id="seed"></select></label><label id="profileLabel">LR 特征 <select id="profile"></select></label><button id="reset">恢复 LR</button></div>
-<p class="call" id="modelInfo"></p><details><summary>查看模型默认参数与演示设置</summary><pre id="config" class="out"></pre></details><div id="program"></div></div>
-</section>
-<section id="api" data-title="统一接口与自有数据"><h2>接入自己的数据</h2>
-<details><summary>导入自有 CSV 数据</summary><p>示例先在临时目录写入合成数据。替换为自己的目录和训练窗口后，测试年份从 test.csv 推断。节点表使用从 0 开始的连续编号，编码唯一。年度观测要求 source &lt; target，权重为正整数，每年同一对只能出现一行。负例由程序生成。</p><div data-code="custom"></div></details>
-<details><summary>scikit-learn · 提取特征与保存模型</summary><p>示例演示克隆分类器、构造 14 列对称特征，并在临时目录保存和重新加载模型。只加载来源可信的模型。</p><div data-code="api"></div></details>
-<details><summary>PyG · 分开历史边和待预测边</summary><p>需要先安装可选依赖。edge_index 用于历史图消息传递，edge_label_index 是待打分的技术对。这个接口示例只运行两轮。</p><div data-code="pyg"></div></details>
-</section>
-<section id="audit" data-title="复现与自测"><h2>检查你对时间窗口的理解</h2>
-<details><summary>2023 年首次出现的新节点可以进入 2023 年的候选集吗？</summary><p>本任务只考虑预测前已经出现的端点。未来首次出现的节点缺少可用历史，需要另设冷启动任务。</p></details>
-<details><summary>负例从 1 倍增加到 7 倍，为什么 TP 可能完全一样？</summary><p>同一个模型的六次抽样评估复用了相同的正例、分数和验证阈值。TP 和 FN 因而固定。新增负例可以增加 FP 和 TN。</p></details>
-<details><summary>如何核对本页的计算？</summary><p>在生成器中选择 LR，种子设为 42，选择默认的 14 列特征。执行下载的脚本，将 full 行的 AP 与第一课对照。也可以下载年度边表和本页 203 行合成评测记录分别检查。结果受平台和数值库影响。</p></details>
-<p>如需逐项复算，请在装好完整依赖的环境中下载脚本，执行 <code>python replay.py</code>。它会在当前目录创建一个新的文件夹，保存合成候选与各模型输出。也可运行 <code>python replay.py LR RA</code> 只检查两个模型。</p><div class="actions"><a class="btn" href="replay.py" download>下载复算脚本</a><button id="allCSV" class="primary">下载合成评测记录</button><a class="btn" href="https://github.com/yngcan/tcbench/tree/v0.84">查看 v0.84 源码 ↗</a><a href="#intro">回到顶部 ↑</a></div>
-</section><footer>tcbench v0.84　·　公开合成数据教程　·　全部图表源于虚构网络，本站不接收用户上传的数据。</footer>
-</main></div></body></html>
+<footer>tcbench v0.84　·　<a href="https://github.com/yngcan/tcbench">GitHub 仓库</a>　·　<a href="https://github.com/yngcan/tcbench/releases/tag/v0.84">版本说明</a></footer>
+</main></div><noscript>请启用 JavaScript 查看交互图表与代码。</noscript><script src="lesson.js"></script><script src="results-1.js"></script><script src="results-2.js"></script><script src="results-3.js"></script><script src="results-4.js"></script><script src="results-5.js"></script><script src="app.js"></script></body></html>
