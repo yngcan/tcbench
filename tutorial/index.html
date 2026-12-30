@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>tcbench v0.84 · 技术会聚预测交互教程（合成数据版）</title>
+<meta name="description" content="用 32 个虚构技术节点学习首次共现预测。交互探索时间划分、负采样、PR 与 ROC 曲线、阈值和 29 个模型的 Python 示例。">
+<link rel="canonical" href="https://yngcan.github.io/tcbench/tutorial/">
+<link rel="stylesheet" href="style.css">
+<script src="synthetic.js" defer></script><script src="app.js" defer></script>
+</head>
+<body>
+<header><div>
+<a class="logo" href="#intro"><svg width="31" height="33" viewBox="0 0 36 36" aria-hidden="true"><path d="M7 9L28 14L13 29ZM7 9L13 29" fill="none" stroke="#0a7064" stroke-width="2.4"/><g fill="#007667"><circle cx="7" cy="9" r="5.8"/><circle cx="13" cy="29" r="5"/></g><circle cx="28" cy="14" r="6.5" fill="#e69a53"/></svg>tcbench</a>
+<span class="tag">v0.84</span><span class="mini wide">交互式使用教程</span><div class="fill"></div>
+<span class="edition">合成数据版</span><select id="mobile" aria-label="跳转章节"></select>
+<a class="btn wide" href="https://github.com/yngcan/tcbench/releases/tag/v0.84">GitHub ↗</a>
+<button class="wide" id="print">打印教程</button></div><i id="progress"></i></header>
+<noscript>请开启 JavaScript 查看交互图表。也可访问 <a href="https://github.com/yngcan/tcbench/blob/v0.84/examples/synthetic.py">Python 合成示例</a>。</noscript>
+<div class="frame"><aside><nav id="links" aria-label="教程章节"></nav></aside><main>
+<section id="intro" data-title="学习路线">
+<div class="hero"><div><div class="kicker">TCBENCH　/　SYNTHETIC NETWORK</div>
+<h1>二元技术会聚预测</h1>
+<p class="lead">两项技术过去从未一起出现，下一年会首次组合吗？用 32 个虚构节点，跟着一对候选技术走完建图、预测与评估的全过程。</p>
+<div class="actions"><a class="btn primary" href="#install">运行第一个模型 ↓</a><a class="btn" href="#evaluation">试调预测阈值</a></div>
+<p class="hint">图表可直接操作。本站只用合成数据，所有分数仅供教学，无法推断真实专利上的模型表现。</p></div>
+<div class="network"><div class="row"><strong>同样的共同邻居数</strong><div class="pill"><button class="on" id="positive">有新边</button><button id="negative">无新边</button></div></div>
+<div id="net"></div><p id="netText" aria-live="polite"></p></div></div>
+<div class="trio"><a class="stat" href="#data"><b>01　确定预测范围</b><p>为什么 496 种组合里只有 432 对需要预测？</p></a><a class="stat" href="#sampling"><b>02　改变负例比例</b><p>预测分数不变，精确率为什么变了？</p></a><a class="stat" href="#builder"><b>03　生成实验脚本</b><p>从 29 个模型中选择，下载可独立运行的 Python 代码。</p></a></div>
+</section>
+<section id="install" data-title="安装与检查"><h2>安装公开版 tcbench</h2>
+<p>准备好 Git 和 Python 3.10，在终端中执行以下命令。也可下载 <a href="https://github.com/yngcan/tcbench/archive/refs/tags/v0.84.zip">v0.84 源码 ZIP</a>，解压并进入项目目录后从第三行开始。网页交互无需安装 Python。</p>
+<div class="pill" id="platform"><button class="on" data-os="mac">macOS / Linux</button><button data-os="win">Windows PowerShell</button></div><div id="setup"></div>
+<div class="out">tcbench 0.84 | 29 models
+Full pool: 432 candidates, 16 new links
+Average precision: 0.1046</div>
+<p class="hint">这三行来自公开示例。不同数值库可能导致末位差异。请在刚创建的虚拟环境中运行后续脚本。</p>
+<details><summary>安装图模型、表示学习和 XGBoost 的可选依赖</summary><p>在刚才的目录中执行。只试用 LR、CN 和 RA 时，基本依赖即可。</p><div id="extra"></div></details>
+</section>
+<section id="first" data-title="第一次预测"><h2>用逻辑回归预测新边</h2>
+<p>先看 <code>make_data()</code>。它生成一条链，再逐年增加跨越不同距离的边。<code>prepare()</code> 按时间准备训练和验证样本。模型用历史信息学习，最后对 <code>split.pool.full()</code> 的全部候选打分。</p>
+<div data-code="synthetic"></div>
+<p class="call"><b>看清分母。</b> <code>split.test</code> 默认抽取等量正负例，共 32 对。改用 <code>split.pool.full()</code> 后，保留 16 个正例和全部 416 个负例。两种 AP 对应不同的候选范围。</p>
+</section>
+<section id="data" data-title="年度数据与建图"><h2>从历史图找出候选对</h2>
+<p>节点代号以 T 开头，模仿分类号的层级结构，不对应任何真实 CPC 分类。每条记录表示两个节点在该年共同出现一次。模拟年份只用于表示先后顺序。</p>
+<div class="box"><div class="row"><h3>四年合成网络</h3><label>观测到 <select id="year" aria-label="观测截止年份"></select></label></div>
+<div id="map"></div><div id="mapStats" class="stats"></div>
+<div id="years"></div><div class="actions"><button id="nodeCSV">下载节点表</button><button id="historyCSV">下载历史边</button><button id="testCSV">下载测试边</button></div></div>
+<p>预测 2023 年时，只能用截至 2022 年底的网络。32 个节点共有 32 × 31 ÷ 2 = 496 个无向对。排除已有的 64 条边，剩下 432 个候选。2023 年有 16 对首次连接，正例率为 3.70%。</p>
+<details><summary>如何避免把未来的连接带入历史？</summary><p>训练用 2020 年的图预测 2021 年，验证用截至 2021 年的图预测 2022 年，测试用截至 2022 年的图预测 2023 年。节点必须在预测前出现过。只要一个组合在观测历史中连过，就不再进入首次连接任务。窗口内没有连边也不意味着它永远不会连边。</p></details>
+</section>
+<section id="sampling" data-title="正负样本与七种口径"><h2>只改变候选范围，分数会怎样？</h2>
+<p>训练与验证都使用混合 1∶1 抽样，采样种子为 42。将同一次拟合得到的分数用于下表全部七种测试口径。随机抽样均匀选择负例，混合抽样额外按网络距离挑选较难区分的负例。</p>
+<div class="box"><div class="row"><label>模型 <select id="sm"></select></label><button id="sampleCSV">导出七种口径</button></div><div id="samples"></div><p id="sampleNote" class="call"></p><p class="mini">点击口径名称查看对应的阈值和曲线。六个抽样集合共用混合验证集阈值，Full 单独采用完整验证候选选出的阈值。</p></div>
+</section>
+<section id="evaluation" data-title="阈值与误报"><h2>移动阈值，观察漏报和误报</h2>
+<p>分数达到阈值就预测为正。滑块改变的是测试期回放，正式报告应使用事先在验证集上选出的阈值。下方的橙点会随阈值移动。</p>
+<div class="box"><div class="tools"><label>模型 <select id="cm"></select></label><label>口径 <select id="cs"></select></label><button id="restore">恢复验证阈值</button></div>
+<div id="cutText"></div><input id="slider" aria-label="预测阈值从严格到宽松" type="range" min="0" step="1"><div class="row mini"><span>严格 · 少报</span><span>宽松 · 多报</span></div>
+<div class="duo"><div id="matrix" class="matrix"></div><div class="stats" id="metrics"></div></div>
+<div id="warning" class="call" aria-live="polite"></div><div class="duo"><figure><div class="row"><b>Precision–Recall</b><span id="apTitle"></span></div><div id="pr"></div></figure><figure><div class="row"><b>ROC</b><span id="aucTitle"></span></div><div id="roc"></div></figure></div>
+<p class="mini">PR 图横轴为召回率，虚线为正例率。ROC 图横轴为误报率，对角线为随机排序参考。相同分数一起纳入。没有正预测时，图上采用召回率 0、精确率 1 的起点，指标框显示空值。</p>
+<div class="actions"><button id="curveCSV">导出阈值与计数</button><button id="savePR">保存 PR 图</button><button id="saveROC">保存 ROC 图</button></div></div>
+<details><summary>为什么移动阈值后，AP 和 ROC-AUC 不变？</summary><p>混淆矩阵只统计一个决策阈值下的结果。AP 按召回率的增量加权累加各分数段的精确率。ROC-AUC 衡量正例排在负例之前的概率，并列计半。改变单个阈值不会改变整体排序。</p></details>
+</section>
+<section id="top" data-title="优先核查哪些组合"><h2>如果只能核查 K 对技术</h2><p>沿用上一节的模型和候选范围，按预测分数从高到低取前 K 对。分数并列时用采样器给出的固定顺序。这里的命中数只与排序和 K 有关。</p>
+<div class="box"><div class="row"><strong id="topTitle"></strong><label>核查数量 <select id="k"></select></label><button id="topCSV">导出当前名单</button></div><div id="topStats" class="stats"></div><div id="topTable"></div></div>
+</section>
+<section id="ranking" data-title="模型比较"><h2>比较同一张合成图上的 29 个模型</h2>
+<p>切换口径或排序指标。每个模型仅运行一次，训练样本很少，结果对并列分数和采样很敏感。排名用来练习比较方法，不能用于评价真实技术领域的模型优劣。</p>
+<div class="box"><div class="tools"><label>测试范围 <select id="rs"></select></label><label>排序依据 <select id="rk"></select></label><button id="rankCSV">导出比较表</button></div><div id="rank"></div><p class="mini">点击模型名可打开对应的实验脚本。指标为未调整测试阈值时的结果。模型配置见下方生成器。</p></div>
+</section>
+<section id="features" data-title="特征消融"><h2>哪些特征改变了 LR 的排序？</h2>
+<p>保留同一组训练、验证和测试候选，只替换输入特征后重新拟合。每个版本都在完整验证集上独立选阈值，测试均使用 Full 口径。</p><div id="ab"></div><p class="hint">结构特征包括 CN、AA、RA、Jaccard 和 PA。节点特征包括度、强度、活跃年数的两端极值。层级特征比较三个前缀。虚构代号按编号分组，层级可能反映生成规则，不具有真实技术语义。</p>
+</section>
+<section id="builder" data-title="实验脚本生成"><h2>下载自己的预测脚本</h2>
+<p>选择模型后即可复制或下载独立脚本。脚本自行生成合成网络，拟合一次，再输出七种口径。种子 42 对应本页示例。其他种子需要在本地运行。</p>
+<div class="box"><div class="tools"><label>家族 <select id="family"></select></label><label>模型 <select id="model"></select></label><label>采样种子 <select id="seed"></select></label><label id="profileLabel">LR 特征 <select id="profile"></select></label><button id="reset">恢复 LR</button></div>
+<p class="call" id="modelInfo"></p><details><summary>查看模型默认参数与演示设置</summary><pre id="config" class="out"></pre></details><div id="program"></div></div>
+</section>
+<section id="api" data-title="统一接口与自有数据"><h2>接入自己的数据</h2>
+<details><summary>导入自有 CSV 数据</summary><p>示例先在临时目录写入合成数据。替换为自己的目录和训练窗口后，测试年份从 test.csv 推断。节点表使用从 0 开始的连续编号，编码唯一。年度观测要求 source &lt; target，权重为正整数，每年同一对只能出现一行。负例由程序生成。</p><div data-code="custom"></div></details>
+<details><summary>scikit-learn · 提取特征与保存模型</summary><p>示例演示克隆分类器、构造 14 列对称特征，并在临时目录保存和重新加载模型。只加载来源可信的模型。</p><div data-code="api"></div></details>
+<details><summary>PyG · 分开历史边和待预测边</summary><p>需要先安装可选依赖。edge_index 用于历史图消息传递，edge_label_index 是待打分的技术对。这个接口示例只运行两轮。</p><div data-code="pyg"></div></details>
+</section>
+<section id="audit" data-title="复现与自测"><h2>检查你对时间窗口的理解</h2>
+<details><summary>2023 年首次出现的新节点可以进入 2023 年的候选集吗？</summary><p>本任务只考虑预测前已经出现的端点。未来首次出现的节点缺少可用历史，需要另设冷启动任务。</p></details>
+<details><summary>负例从 1 倍增加到 7 倍，为什么 TP 可能完全一样？</summary><p>同一个模型的六次抽样评估复用了相同的正例、分数和验证阈值。TP 和 FN 因而固定。新增负例可以增加 FP 和 TN。</p></details>
+<details><summary>如何核对本页的计算？</summary><p>在生成器中选择 LR，种子设为 42，选择默认的 14 列特征。执行下载的脚本，将 full 行的 AP 与第一课对照。也可以下载年度边表和本页 203 行合成评测记录分别检查。结果受平台和数值库影响。</p></details>
+<p>如需逐项复算，请在装好完整依赖的环境中下载脚本，执行 <code>python replay.py</code>。它会在当前目录创建一个新的文件夹，保存合成候选与各模型输出。也可运行 <code>python replay.py LR RA</code> 只检查两个模型。</p><div class="actions"><a class="btn" href="replay.py" download>下载复算脚本</a><button id="allCSV" class="primary">下载合成评测记录</button><a class="btn" href="https://github.com/yngcan/tcbench/tree/v0.84">查看 v0.84 源码 ↗</a><a href="#intro">回到顶部 ↑</a></div>
+</section><footer>tcbench v0.84　·　公开合成数据教程　·　全部图表源于虚构网络，本站不接收用户上传的数据。</footer>
+</main></div></body></html>
