@@ -1,33 +1,75 @@
-# tcbench
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/tcbench-dark.svg">
+    <img src="assets/tcbench.svg" width="320" alt="tcbench">
+  </picture>
+</h1>
 
-**tcbench 0.84** is a Python library for predicting technology convergence from historical patent co-classification networks. **Which two known technologies will appear together for the first time in the next observation window?**
+<p align="center"><strong>Predicting technology convergence from patent networks</strong></p>
 
-A node represents a Cooperative Patent Classification (CPC) group. An undirected edge records two groups assigned to the same patent. Each forecast considers pairs of previously observed nodes with no earlier edge in the supplied history. A first observation is relative to that history and its domain.
+<p align="center">
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="https://yngcan.github.io/tcbench/tutorial/">Interactive tutorial</a> ·
+  <a href="https://yngcan.github.io/tcbench/tutorial/#ranking">Five-domain benchmark</a> ·
+  <a href="https://github.com/yngcan/tcbench/releases/tag/v0.85">v0.85 release</a>
+</p>
 
-## What is included
+![A dotted line connects a molecular network and a circuit network, illustrating a possible first link between two technologies.](assets/convergence.jpg)
 
-- **29 predictors** ranging from common neighbors, resource allocation, Katz and logistic regression to node embeddings, graph neural networks, subgraph methods and graph transformers.
-- **Temporal evaluation** with separate training, validation and test windows, random or mixed negative sampling, and scoring over all eligible pairs.
-- **A synthetic example** that runs locally on a CPU. The public release contains code only. Patent datasets, reference splits, abstract embeddings and research results are excluded.
+## Which technologies will appear together on a patent for the first time?
 
-## Install and run
+Imagine a biosensing technique and a chip design that have each appeared in patents for medical devices, but never together. Could their shared connections help predict whether they will appear together in the next two years?
 
-Use Python 3.10 in a fresh environment.
+**tcbench** is a Python library for studying technology convergence. It turns historical patent classifications into a network and ranks pairs of technologies that could first appear together in the next time window. Researchers can use the rankings to choose combinations for expert review, then check how many appeared in later patent grants.
+
+### What counts as convergence?
+
+Each node represents a Cooperative Patent Classification (CPC) group. Two groups share an undirected edge when a patent carries both codes. The dotted line above represents a candidate edge.
+
+1. **Build the history.** At the start of each forecast window, use only earlier grants to construct the network.
+2. **Rank the candidates.** Consider pairs of groups that have both appeared before but have never shared an edge in that history.
+3. **Check the forecast.** A pair counts as a positive if it appears together at least once during the forecast window.
+
+A first co-classification is a measurable signal of convergence within the chosen domain and time span. Establishing whether the underlying technologies have genuinely integrated requires examining the patents themselves.
+
+## Quickstart
+
+From a fresh Python 3.10 environment, run the self-contained CPU example.
 
 ```bash
-git clone https://github.com/yngcan/tcbench.git
+git clone --branch v0.85 --depth 1 https://github.com/yngcan/tcbench.git
 cd tcbench
 python -m pip install .
 python examples/synthetic.py
 ```
 
-The example builds a fictional 32-node graph, fits logistic regression and evaluates all 432 eligible pairs, including 16 new links. Its score is a software check on synthetic data.
+The synthetic network has 32 nodes. Of the 432 eligible pairs, 16 form new links. To see which pairs the model ranks highest, run the following from the repository root.
 
-For all optional model dependencies, run `python -m pip install ".[all]"`. To list registered predictors, run `python -c "import tcbench as tc; print(tc.list_models())"`.
+```python
+import tcbench as tc
+from examples.synthetic import make_data
+
+split = make_data().prepare(random_state=42)
+model = tc.LR().fit(split.train, validation_data=split.validation)
+test = split.pool.full()
+scores = model.decision_function(test.X)
+
+for i in scores.argsort()[::-1][:5]:
+    u, v = test.pairs[i]
+    print(test.graph.codes[u], test.graph.codes[v], round(float(scores[i]), 3))
+```
+
+## Compare predictors
+
+Choose from **29 predictors**, including common neighbors, Katz, logistic regression, node2vec, GraphSAGE, SEAL and graph transformers. Use `tc.list_models()` to see the full list. Install optional model dependencies with `python -m pip install ".[all]"`.
+
+Keep the time windows and candidate pairs fixed when comparing models. Random and mixed negative sampling make smaller experiments possible. For a discovery task, use `split.pool.full()` to see how a model ranks new links among **all eligible pairs**. Average precision can change substantially with the proportion of positives.
+
+The [interactive tutorial](https://yngcan.github.io/tcbench/tutorial/) includes a downloadable bioinformatics example and [results across five domains](https://yngcan.github.io/tcbench/tutorial/#ranking). The tutorial and its experiments use **v0.84**. Version **0.85** updates the visual identity and documentation while preserving the predictors and evaluation protocol.
 
 ## Bring your own data
 
-Use `tcbench.Dataset` with two in-memory edge tables as shown in [the example](examples/synthetic.py), or supply a directory containing these CSV files.
+Use `tc.Dataset` with two in-memory edge tables as shown in [the example](examples/synthetic.py), or supply a directory containing the following files.
 
 | File | Columns | Contents |
 | --- | --- | --- |
@@ -35,7 +77,9 @@ Use `tcbench.Dataset` with two in-memory edge tables as shown in [the example](e
 | `train.csv` | `source,target,year,weight` | Historical observations, including validation years |
 | `test.csv` | `source,target,year,weight` | Observations after the last historical year |
 
-Store each unordered pair once per year with `source < target` and a positive integer weight. Specify the forecast windows within the historical period when constructing the dataset. The reference loader and abstract-based profiles require separate, matching research resources.
+Store each unordered pair once per year with `source < target` and a positive integer weight. Specify the forecast windows within the historical period when constructing the dataset. The last historical window serves as validation by default.
+
+The package ships with a synthetic example. Patent records, reference splits, abstract embeddings and experimental results are separate research resources.
 
 ## Acknowledgments
 

@@ -1,5 +1,5 @@
 """First-link prediction for historical technology graphs."""
-__version__ = "0.84"
+__version__ = "0.85"
 
 from .base import BasePredictor, Estimator, fit
 from .registry import GROUPS, get_model, list_models, model_class as __getattr__
