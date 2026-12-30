@@ -11,7 +11,8 @@ from sklearn.utils.validation import check_is_fitted
 from .config import update_config
 from .data.validation import inputs, labeled, training_blocks
 from .metrics import average_precision, cutoff
-from .registry import get_model
+from .registry import get_model, GROUPS
+from .features.pair import pair_feature_names
 
 
 class BasePredictor(ClassifierMixin, BaseEstimator, ABC):
@@ -27,6 +28,13 @@ class BasePredictor(ClassifierMixin, BaseEstimator, ABC):
         for key, value in settings.items():
             setattr(self, key, value)
 
+    @property
+    def fusion(self):
+        """Canonical name of this preset, or 'custom' for independent feature options."""
+        from .features.fusion import FUSIONS
+        settings = (getattr(self, 'pair_features', 'native'), getattr(self, 'node_text', False))
+        return next((k for k, v in FUSIONS.items() if settings == v), 'custom')
+
     def get_params(self, deep=True):
         settings = {key: getattr(self, key) for key in self._keys}
         return deepcopy(settings) if deep else settings
@@ -41,6 +49,11 @@ class BasePredictor(ClassifierMixin, BaseEstimator, ABC):
                     if key in params:
                         raise ValueError(f"Do not specify both {alias} and {key}")
                     params[key] = params.pop(alias)
+        from .features.fusion import expand_preset
+        params = expand_preset(self.name, params)
+        if params.get("node_text") is False:
+            params.setdefault("node_dim", 384)
+            params.setdefault("node_fusion", "concat")
         settings = update_config(self.name, **(self.get_params() | params))
         self._reset()
         for key, value in settings.items():
@@ -66,6 +79,27 @@ class BasePredictor(ClassifierMixin, BaseEstimator, ABC):
         """Return a callable (snapshot, pairs) -> scores and the selected epoch."""
         raise NotImplementedError
 
+    def _input_info(self, graph):
+        family = GROUPS.get(self.name)
+        profile = getattr(self, "pair_features", "native")
+        if profile == "native" and family == "machine_learning":
+            profile = "standard14"
+        names = () if profile == "native" else pair_feature_names(profile)
+        extra = getattr(graph, "node_attributes", None)
+        columns = 0 if extra is None else extra.shape[1]
+        if columns and "node_text" not in self._keys:
+            raise ValueError(f"{self.name} cannot consume external node attributes.")
+        text = getattr(self, "node_text", False)
+        if text and columns:
+            raise ValueError("Choose node_text or external attributes to avoid appending text twice.")
+        return dict(pair_features=profile, pair_columns=names, node_text=text,
+                    text_width=self.node_dim if text else 0, external_width=columns,
+                    node_fusion=self.node_fusion if text else None,
+                    node_reduction=("pca_l2" if self.node_dim < 384 else "identity") if text else None,
+                    adapted_width=(self.node_dim if self.node_fusion == "concat" else
+                                   self.projection_dim) if text else 0,
+                    text_dataset=graph.dataset_name if text or "abstract_cosine" in names else None)
+
     def fit(self, X=None, y=None, *, validation_data=None, val_data=None, train_data=None):
         """Fit without accessing test labels. Lock the decision threshold before prediction."""
         if train_data is not None:
@@ -80,6 +114,12 @@ class BasePredictor(ClassifierMixin, BaseEstimator, ABC):
         self._reset()
         params = update_config(self.name, **self.get_params())
         try:
+            self.input_spec_ = self._input_info(train[0].graph)
+            for block in train:
+                if self._input_info(block.graph) != self.input_spec_:
+                    raise ValueError("Inconsistent node attributes or text datasets across training windows.")
+            if valid is not None and self._input_info(valid.graph) != self.input_spec_:
+                raise ValueError("Validation inputs do not match the fitted feature configuration.")
             with self._context():
                 self.scorer_, self.epoch_ = self._fit(train, valid, params)
             self.classes_ = np.array([0, 1])
@@ -102,6 +142,9 @@ class BasePredictor(ClassifierMixin, BaseEstimator, ABC):
     def decision_function(self, X, pairs=None):
         """Continuous ranking scores. No data splitting or resampling occurs here."""
         data = inputs(X, pairs)
+        info = self._input_info(data.graph)
+        if hasattr(self, "input_spec_") and self.input_spec_ != info:
+            raise ValueError("Prediction inputs do not match the fitted feature configuration.")
         if not self.__sklearn_is_fitted__() and not self.requires_fit:
             scorer, _ = self._fit((), None, self.get_params())
         else:

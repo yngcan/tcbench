@@ -29,7 +29,7 @@ def labeled(X, y=None):
     if y is None and isinstance(X, Samples):
         return X
     if isinstance(X, PairInput) and y is not None:
-        return Samples(X.graph, X.pairs, y)
+        return Samples(X.graph, X.pairs, y, window=X.window)
     if isinstance(X, tuple) and len(X) == 2 and isinstance(X[0], PairInput):
         return labeled(X[0], X[1])
     raise TypeError("Supply Samples, labeled PyG data, or PairInput with y.")
@@ -45,6 +45,10 @@ def training_blocks(X, y, validation):
     years = [b.graph.year for b in blocks]
     if not blocks or years != sorted(set(years)):
         raise ValueError("Supply at least one training block in strictly chronological order.")
+    ordered = blocks if validation is None else blocks + (validation,)
+    for previous, current in zip(ordered, ordered[1:]):
+        if previous.window is not None and previous.window[1] >= current.graph.year:
+            raise ValueError("Training and validation label windows must not overlap.")
     if len(np.unique(np.concatenate([b.labels for b in blocks]))) < 2:
         raise ValueError("Training requires both classes.")
     if validation is not None:

@@ -36,12 +36,15 @@ def _direct_distance(d, eligible, sizes, fraction, seed):
         yield source
 
 
-def mixed(graph, pairs, eligible, sizes, fraction, method, seed, reference_sizes=()):
+def mixed(graph, pairs, eligible, sizes, fraction, method, seed, reference_sizes=(), *, audit=None):
     """Retain the v0.3 paired uniform draws for distance comparisons where feasible."""
     if method not in ("distance", "common_neighbors"):
         raise ValueError("hard_method must be distance or common_neighbors.")
+    if audit is None:
+        audit = {}
     hard = common_neighbors(graph, pairs)
     if method == "common_neighbors":
+        audit["draw_method"] = "common_neighbors"
         yield from _quotas(eligible, hard, sizes, fraction, np.random.default_rng(seed))
         return
 
@@ -56,12 +59,16 @@ def mixed(graph, pairs, eligible, sizes, fraction, method, seed, reference_sizes
             free = eligible & (reference[requested[-1]] != 1)
             order = draw_close(distance, free, count(requested[-1]*fraction),
                                np.random.default_rng(seed))
-        except ValueError:
-            pass
+        except ValueError as error:
+            audit["fallback"] = str(error)
         else:
+            audit["draw_method"] = "paired_distance"
             for size in sizes:
                 source = (reference[size] == 1).astype(np.int8)
                 source[order[:count(size*fraction)]] = 2
                 yield source
             return
+    else:
+        audit["fallback"] = "Insufficient eligible negatives for the reference ratios."
+    audit["draw_method"] = "direct_distance"
     yield from _direct_distance(distance, eligible, sizes, fraction, seed)

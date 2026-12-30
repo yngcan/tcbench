@@ -1,5 +1,5 @@
 """Phase-aware construction of nested negative samples from historical nonedges."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 
 import numpy as np
@@ -11,7 +11,7 @@ from ..data.samples import Samples
 from .labels import get_positive_edges, _labels
 from .common_neighbors import common_neighbors
 from .mixed import mixed
-from .random import positive_sampling, uniform
+from .random import InsufficientNegatives, positive_sampling, uniform
 
 
 @dataclass
@@ -24,6 +24,7 @@ class CandidatePool:
     sources: dict
     sampling: str
     hard_method: str | None
+    audit: dict = field(default_factory=dict)
 
     @cached_property
     def hard(self):
@@ -33,10 +34,11 @@ class CandidatePool:
     def samples(self, ratio=1):
         ix = self.indices[ratio]
         return Samples(self.graph, self.pairs[ix], self.labels[ix], self.sources[ratio],
-                       self.ties[ix])
+                       self.ties[ix], self.audit.get("window"))
 
     def full(self):
-        return Samples(self.graph, self.pairs, self.labels, ties=self.ties)
+        return Samples(self.graph, self.pairs, self.labels, ties=self.ties,
+                       window=self.audit.get("window"))
 
 
 def _options(role, sampling, config, overrides):
@@ -80,22 +82,28 @@ def candidate_pool(graph, future_edges, ratios=None, *, role="test", sampling=No
     keep[chosen] = True
     sizes = [len(chosen)*k for k in ratios]
     if sizes[-1] > (~labels).sum():
-        raise ValueError("Insufficient eligible negatives for this ratio.")
+        raise InsufficientNegatives("Insufficient eligible negatives for this ratio.")
+    audit = {"role": role, "start_year": int(graph.year), "seed": opts["seed"],
+             "tie_seed": opts["tie_seed"], "sampling": method, "ratios": ratios,
+             "positive_ratio": opts["positive_ratio"], "fallback": None,
+             "draw_method": "uniform"}
     if method == "random":
         draws = uniform(~labels, sizes, neg_seed)
     else:
         reference = opts["distance_reference_ratios"] if role == "test" else []
         if any(type(k) is not int or k < 1 for k in reference):
             raise ValueError("Invalid distance_reference_ratios.")
+        audit.update(hard_method=opts["hard_method"], hard_ratio=opts["hard_ratio"],
+                     distance_reference_ratios=list(reference))
         draws = mixed(graph, pairs, ~labels, sizes, opts["hard_ratio"], opts["hard_method"],
-                      neg_seed, [len(chosen)*k for k in reference])
+                      neg_seed, [len(chosen)*k for k in reference], audit=audit)
     indices, sources = {}, {}
     for k, source in zip(ratios, draws):
         ix = np.flatnonzero(keep | (source > 0))
         indices[k], sources[k] = ix, source[ix]
     ties = np.random.default_rng(opts["tie_seed"] + graph.year).permutation(len(pairs))
     return CandidatePool(graph, pairs, labels.astype(np.int8), ties, indices, sources,
-                         method, opts["hard_method"] if method == "mixed" else None)
+                         method, opts["hard_method"] if method == "mixed" else None, audit)
 
 
 def create_samples(graph, future_edges, positive_ratio=None, negative_ratio=None,

@@ -45,7 +45,11 @@ class XGBoost(BaseMachineLearning):
         from ...features import features, training_data
 
         python = os.environ.get("TC_XGB", sys.executable)
-        x, y = training_data(train)
+        params = params.copy()
+        profile = params.pop("pair_features")
+        if profile == "native":
+            profile = "standard14"
+        x, y = training_data(train, profile)
         with TemporaryDirectory() as folder:
             root = Path(folder)
             np.savez(root/"data.npz", x=x, y=y)
@@ -58,7 +62,7 @@ class XGBoost(BaseMachineLearning):
                 root = Path(folder)
                 (root/"model.json").write_bytes(state)
                 (root/"params.json").write_text(json.dumps(params))
-                np.save(root/"pairs.npy", features(graph, pairs))
+                np.save(root/"pairs.npy", features(graph, pairs, profile))
                 exe = os.environ.get("TC_XGB", sys.executable)
                 subprocess.run([exe, "-I", __file__, str(root), "predict"], check=True)
                 return np.load(root/"scores.npy", allow_pickle=False)

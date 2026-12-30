@@ -1,4 +1,4 @@
-"""Global-only attention control with the same structural encodings as GraphGPS."""
+"""Neighborhood Graph Transformer. legacy_083 restores the old global-only control."""
 from ..base import BaseGraphTransformer
 from ...nn.gps import AttentionEncoder
 

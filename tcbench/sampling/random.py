@@ -3,6 +3,10 @@ import numpy as np
 from ..config import load_config
 
 
+class InsufficientNegatives(ValueError):
+    """The requested count or hard-negative quota cannot be drawn without replacement."""
+
+
 def count(x):
     return int(np.floor(x + .5))
 

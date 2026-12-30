@@ -7,10 +7,15 @@ from torch_geometric.data import Data
 from torch.nn import functional as F
 
 from ..features import numeric
-from .neural import batch, edge_index, optimize, update
+from ..features.reduction import TextReducer
+from .text import adapt, adapted_width, attach_text
+from .neural import edge_index, optimize, update
+from .pair import PairTransform, readout
 
 
 def node_features(train, params):
+    reducer = TextReducer(train, params)
+
     def terms(code):
         return [code[:i] for i in (1, 3, 4)]
 
@@ -31,7 +36,11 @@ def node_features(train, params):
                         tax[i, positions[k]] = 1
         else:
             raise ValueError("features must be hash or onehot")
-        return np.column_stack([np.log1p(v) for v in numeric(graph)] + [tax])
+        columns = [np.log1p(v) for v in numeric(graph)] + [tax]
+        extra = reducer(graph)
+        if extra is not None:
+            columns.append(extra)
+        return np.column_stack(columns)
 
     return transform
 
@@ -61,8 +70,9 @@ class EdgeEncoder(nn.Module):
         return self.head(z[i] * z[j]).flatten()
 
 
-def train_encoder(train, validation, cfg, make_net, *, joint_loss=False, augment=None):
+def train_encoder(train, validation, cfg, make_net, *, joint_loss=False, augment=None, estimator=None):
     features = node_features(train, cfg)
+    extra = PairTransform(train, cfg)
 
     def prepare(graph):
         x = torch.tensor(features(graph), dtype=torch.float32)
@@ -73,17 +83,30 @@ def train_encoder(train, validation, cfg, make_net, *, joint_loss=False, augment
         x, edges = prepare(sample.graph)
         return Data(x=x, edge_index=edges,
                     edge_label_index=torch.tensor(sample.pairs.T, dtype=torch.long),
-                    edge_label=torch.tensor(sample.labels, dtype=torch.float32))
+                    edge_label=torch.tensor(sample.labels, dtype=torch.float32),
+                    explicit=extra(sample.graph, sample.pairs))
 
     blocks = [as_data(w) for w in train]
     labels = torch.cat([b.edge_label for b in blocks])
     if validation is not None:
         valid = as_data(validation)
     torch.manual_seed(cfg["seed"])
-    net = make_net(blocks[0].num_node_features, cfg)
+    net = make_net(adapted_width(blocks[0].num_node_features, cfg), cfg)
+    attach_text(net, cfg, suffix=getattr(net,"suffix",0))
+    extra.attach(net, net.head)
+
+    def score(z, pairs, explicit):
+        if explicit is None:
+            return net.score(z, pairs)
+        u, v = pairs.T
+        return readout(net, net.head, z[u]*z[v], explicit)
+
+    def forward(block):
+        return score(net.encode(adapt(net, block.x), block.edge_index), block.edge_label_index.t(),
+                     getattr(block, "explicit", None))
 
     def step(opt):
-        preds = [net(b.x, b.edge_index, b.edge_label_index) for b in blocks]
+        preds = [forward(b) for b in blocks]
         if joint_loss:
             update(opt, torch.cat(preds), labels)
         else:
@@ -95,15 +118,18 @@ def train_encoder(train, validation, cfg, make_net, *, joint_loss=False, augment
             opt.step()
 
     def valid_score():
-        v = net(valid.x, valid.edge_index, valid.edge_label_index)
+        v = forward(valid)
         return (v.sigmoid() if joint_loss else v).numpy()
 
-    epoch = optimize(net, cfg, step, validation, valid_score)
+    from .holdout import select
+    epoch = select(estimator, net, cfg, step, validation, valid_score)
 
     @torch.no_grad()
     def predict(graph, pairs):
-        z = net.encode(*prepare(graph))
-        return batch(lambda p: net.score(z, torch.as_tensor(p)).sigmoid().numpy(),
-                     pairs, cfg["predict_batch"])
+        x, edges = prepare(graph)
+        z = net.encode(adapt(net, x), edges)
+        return extra.batches(graph, pairs, cfg["predict_batch"],
+                             lambda p, a: score(z, torch.as_tensor(p), a))
 
+    predict.network = net
     return predict, epoch

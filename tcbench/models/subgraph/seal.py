@@ -1,117 +1,205 @@
-"""Enclosing subgraphs with DRNL labeling, graph convolution and SortPooling."""
-from ..base import BaseSubgraph
-import ctypes as ct
-import functools
-import os
-from pathlib import Path
-import subprocess
-import tempfile
-
-import networkx as nx
+"""Enclosing graph extraction, double-radius labels and SEAL-DGCNN."""
+import math
+import random
 import numpy as np
 import torch
 from torch import nn
-from ...nn.neural import batch, optimize, update
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import shortest_path
+from torch_geometric.nn import GCNConv
+from torch_geometric.nn.aggr import SortAggregation
+
+from ..base import BaseSubgraph
+from ...data.converters import to_sparse
+from ...features.reduction import TextReducer
+from ...nn.text import adapt, attach_text, adapted_width
+from ...nn.pair import PairTransform, readout
+from .training import fit_epochs, part
 
 
-@functools.lru_cache(None)
-def native():
-    with tempfile.TemporaryDirectory() as tmp:
-        output = Path(tmp)/'enclosing.so'
-        subprocess.run([os.getenv('CXX', 'c++'), '-O3', '-std=c++17', '-shared', '-fPIC',
-                       str(Path(__file__).with_name('enclosing.cpp')), '-o', str(output)], check=True)
-        fn = ct.CDLL(str(output)).graphs
-        fn.argtypes = [ct.c_int]*4+[ct.c_void_p]*7
-        fn.restype = None
-        return fn
+def drnl(a):
+    # The two target nodes occupy local positions 0 and 1. For each
+    # distance calculation, delete the opposite target (including all arcs).
+    n = a.shape[0]
+    label = np.zeros(n, dtype=np.int64)
+    label[:2] = 1
+    if n > 2:
+        def distances(i):
+            keep = np.r_[i, 2:n]
+            return shortest_path(a[keep][:, keep], directed=False, unweighted=True,
+                                 indices=0)[1:]
+        left, right = distances(0), distances(1)
+        finite = np.isfinite(left + right)
+        total = (left + right)[finite].astype(np.int64)
+        half, odd = divmod(total, 2)
+        label[2:][finite] = (1 + np.minimum(left, right)[finite] +
+                             half * (half - 1 + odd))
+    return label
 
 
-def prep(s):
-    g = s.g
-    n = len(g)
-    a = nx.to_scipy_sparse_matrix(g, nodelist=range(n), weight=None, format='csr')
-    a.sort_indices()
-    return n, a.indptr.astype('i'), a.indices.astype('i'), a.toarray().astype(bool)
+def enclose(a, pair, hops=1, ratio=1., rng=None):
+    ids = list(map(int, pair))
+    if ids[0] == ids[1]:
+        raise ValueError("DRNL needs distinct endpoints")
+    visited = set(ids)
+    front = set(ids)
+    for _ in range(hops):
+        neighbors = set(a[list(front)].indices) - visited
+        visited.update(neighbors)
+        front = (rng.sample(list(neighbors), int(len(neighbors)*ratio))
+                 if ratio < 1 else list(neighbors))
+        if not front:
+            break
+        ids.extend(front)
+    sub = a[ids][:, ids].tocoo()
+    # Remove both directions before computing labels or passing messages.
+    keep = (sub.row >= 2) | (sub.col >= 2)
+    mat = csr_matrix((sub.data[keep], (sub.row[keep], sub.col[keep])), shape=sub.shape)
+    mat.eliminate_zeros()
+    coo = mat.tocoo()
+    return (np.asarray(ids, dtype=np.int64), drnl(mat),
+            np.stack((coo.row, coo.col)), coo.data.astype(np.float32))
 
 
-def extract(spec, pairs, cfg):
-    bins = cfg['drnl_bins']
-    n, ptr, col, adj = spec
-    p = np.ascontiguousarray(pairs, dtype='i')
-    if adj[p[:, 0], p[:, 1]].any():
-        raise ValueError("SEAL expects previously unconnected pairs.")
-    b = len(p)
-    out = np.zeros((b, n, bins), 'f')
-    ids = np.full((b, n), -1, 'i')
-    labels = np.full((b, n), -1, 'i')
-    sizes = np.empty(b, 'i')
-    native()(n, b, bins, cfg["hops"], *
-             (x.ctypes.data for x in (ptr, col, p, out, ids, labels, sizes)))
-    return torch.from_numpy(out), torch.from_numpy(sizes)
+def extract(a, pairs, cfg):
+    result = []
+    for i, j in pairs:
+        # A per-pair stream keeps sampling independent of inference chunking.
+        seed = cfg['seed'] + int(i) * a.shape[0] + int(j)
+        result.append(enclose(a, (i, j), cfg['hops'], cfg['ratio_per_hop'],
+                              random.Random(seed) if cfg['ratio_per_hop'] < 1 else None))
+    return result
+
+
+class Bank:
+    """Cache small training graphs and re-extract overflow records on demand."""
+    def __init__(self, graph, pairs, cfg, budget):
+        self.a = to_sparse(graph, weighted=cfg['use_edge_weight'])
+        self.pairs, self.cfg = pairs, cfg
+        self.cached, self.sizes = {}, []
+        for i in range(len(pairs)):
+            item = self[i]
+            self.sizes.append(len(item[0]))
+            cost = sum(x.nbytes for x in item)
+            if cost <= budget[0]:
+                self.cached[i] = item
+                budget[0] -= cost
+
+    def __len__(self):
+        return len(self.pairs)
+
+    def __getitem__(self, i):
+        if isinstance(i, slice):
+            return [self[j] for j in range(*i.indices(len(self)))]
+        if i not in self.cached:
+            return extract(self.a, self.pairs[i:i+1], self.cfg)[0]
+        return self.cached[i]
+
+
+def pack(graphs):
+    ids, z, indices, weights = zip(*graphs)
+    sizes = np.array(list(map(len, ids)))
+    starts = sizes.cumsum() - sizes
+    edges = np.concatenate([e + start for e, start in zip(indices, starts)], axis=1)
+    return (torch.from_numpy(np.concatenate(z)), torch.as_tensor(edges, dtype=torch.long),
+            torch.from_numpy(np.repeat(np.arange(len(ids)), sizes)),
+            torch.from_numpy(np.concatenate(ids)), torch.from_numpy(np.concatenate(weights)))
+
+
+def pool_size(sizes, k):
+    if k <= 1:
+        return max(10, sorted(sizes)[math.ceil(k * len(sizes))-1])
+    return int(k)
+
+
+def node_tensor(graph, reducer):
+    x = reducer(graph)
+    return None if x is None else torch.tensor(x, dtype=torch.float32)
 
 
 class EnclosingGCN(nn.Module):
-    def __init__(self, cfg):
-        width, k, head = cfg['width'], cfg['sort_k'], cfg['head_width']
+    def __init__(self, cfg, k, node_width=0):
         super().__init__()
+        w = cfg['width']
         self.k = k
-        self.conv = nn.Linear(cfg["drnl_bins"], width)
-        self.score = nn.Linear(width, 1)
-        self.head = nn.Sequential(nn.Linear(width*3+k*(width+1), head),
-                                  nn.ReLU(), nn.Dropout(cfg["dropout"]), nn.Linear(head, 1))
+        self.use_weight = cfg["use_edge_weight"]
+        self.z_embedding = nn.Embedding(cfg["drnl_bins"], w)
+        self.convs = nn.ModuleList([GCNConv(w + node_width, w), GCNConv(w, w),
+                                    GCNConv(w, w), GCNConv(w, 1)])
+        self.pool = SortAggregation(k=k)
+        self.conv1 = nn.Conv1d(1, 16, 3*w+1, stride=3*w+1)
+        self.conv2 = nn.Conv1d(16, 32, 5)
+        h = cfg['head_width']
+        self.head = nn.Sequential(nn.Linear(32*(k//2-4), h), nn.ReLU(),
+                                  nn.Dropout(cfg['dropout']), nn.Linear(h, 1))
 
-    def forward(self, x, size):
-        h = self.conv(x).relu()
-        mask = torch.arange(x.size(1))[None, :] >= size[:, None]
-        h = h.masked_fill(mask.unsqueeze(2), 0.)
-        s = self.score(h).squeeze(2).masked_fill(mask, -1e5)
-        v, ix = s.topk(min(self.k, x.size(1)), dim=1)
-        chosen = h.gather(1, ix.unsqueeze(2).expand(-1, -1, h.size(2)))
-        a = torch.cat((chosen, v.masked_fill(v == -1e5, 0.).unsqueeze(2)), 2)
-        if a.size(1) < self.k:
-            a = nn.functional.pad(a, (0, 0, 0, self.k-a.size(1)))
-        pooled = torch.cat((h[:, :2].sum(1), h.sum(1)/size.float().sqrt()
-                           [:, None], h.amax(1), a.flatten(1)), 1)
-        return self.head(pooled).flatten()
+    @property
+    def node_weight(self):
+        return self.convs[0].lin.weight[:, self.z_embedding.embedding_dim:]
+
+    def forward(self, batch, nodes=None, explicit=None):
+        z, edges, group, ids, weight = batch
+        if z.max() >= self.z_embedding.num_embeddings:
+            raise ValueError("DRNL label out of range. Increase drnl_bins.")
+        x = self.z_embedding(z)
+        if nodes is not None:
+            x = torch.cat([x, adapt(self, nodes)[ids]], 1)
+        outputs = []
+        for conv in self.convs:
+            x = conv(x, edges, weight if self.use_weight else None).tanh()
+            outputs.append(x)
+        sorted_nodes = self.pool(torch.cat(outputs, 1), group)
+        y = self.conv1(sorted_nodes.unsqueeze(1)).relu()
+        y = self.conv2(nn.functional.max_pool1d(y, 2)).relu()
+        return readout(self, self.head, y.flatten(1), explicit)
 
 
 class SEAL(BaseSubgraph):
-    """SEAL predictor for first co-occurrence."""
     name = "SEAL"
 
     def _fit(self, train, validation, cfg):
-        if cfg["hops"] not in (1, 2) or cfg["drnl_bins"] < 2 or cfg["sort_k"] < 1:
-            raise ValueError(
-                "SEAL expects one or two hops, at least two bins and positive sort_k.")
+        extra = PairTransform(train, cfg)
+        reducer = TextReducer(train, cfg)
         size = cfg["batch_size"]
 
-        def prepare(window):
-            return (*extract(prep(window.graph), window.pairs, cfg),
-                    torch.tensor(window.labels, dtype=torch.float))
+        cache_budget = [256 * 1024**2]
+
+        def prepare(w):
+            g = w.graph
+            return (Bank(g, w.pairs, cfg, cache_budget),
+                    node_tensor(g, reducer), extra(g, w.pairs))
 
         sets = [prepare(w) for w in train]
+        sizes = [n for bank, _, _ in sets for n in bank.sizes]
+        self.sort_k_ = pool_size(sizes, cfg['sort_k'])
         if validation is not None:
-            xv, mv, _ = prepare(validation)
+            hold = prepare(validation)
+        nodes = sets[0][1]
+        d = 0 if nodes is None else adapted_width(nodes.size(1), cfg)
         torch.manual_seed(cfg["seed"])
-        net = EnclosingGCN(cfg)
+        net = attach_text(EnclosingGCN(cfg, self.sort_k_, d), cfg)
+        extra.attach(net, net.head)
 
-        def step(opt):
-            blocks = [(t, ids) for t, (_, _, y) in enumerate(sets)
-                      for ids in torch.randperm(len(y)).split(size)]
-            for i in torch.randperm(len(blocks)):
-                t, ids = blocks[i]
-                x, m, y = sets[t]
-                update(opt, net(x.index_select(0, ids), m[ids]), y[ids])
+        def logits(data, ix):
+            graphs, x, e = data
+            records = graphs[ix] if isinstance(ix, slice) else [graphs[i] for i in ix.tolist()]
+            return net(pack(records), x, part(e, ix))
 
         def valid():
-            return np.concatenate([net(xv[i:i+size], mv[i:i+size]).sigmoid().numpy()
-                                   for i in range(0, len(mv), size)])
+            return torch.cat([logits(hold, slice(i, i+size)) for i in
+                              range(0, len(hold[0]), size)]).sigmoid().numpy()
 
-        epoch = optimize(net, cfg, step, validation, valid)
+        epoch = fit_epochs(self, net, cfg, train, validation,
+                           lambda i, ix: logits(sets[i], ix), valid)
 
         @torch.no_grad()
         def predict(graph, pairs):
-            spec = prep(graph)
-            return batch(lambda p: net(*extract(spec, p, cfg)).sigmoid().numpy(), pairs, size)
+            a = to_sparse(graph, weighted=cfg['use_edge_weight'])
+            x = node_tensor(graph, reducer)
+            return extra.batches(graph, pairs, size,
+                                 lambda p, e: net(pack(extract(a, p, cfg)), x, e))
 
+        predict.reducer = reducer
+        predict.network = net
+        predict.pair_transform = extra
         return predict, epoch

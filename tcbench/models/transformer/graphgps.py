@@ -4,7 +4,7 @@ from ...nn.gps import AttentionEncoder
 
 
 def build(d, cfg):
-    return AttentionEncoder(d, cfg, local=True)
+    return AttentionEncoder(d, cfg, local=cfg["local"])
 
 
 class GraphGPS(BaseGraphTransformer):

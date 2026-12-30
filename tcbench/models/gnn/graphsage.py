@@ -1,16 +1,11 @@
-"""Two-layer SAGEConv with a symmetric edge prediction head."""
-from ..base import BaseGNN
-from torch_geometric.nn import SAGEConv
-from ...nn.encoder import EdgeEncoder
+"""Collab-style GraphSAGE for first co-occurrence."""
+from ...nn.collab import CollabGNN, CollabNet
 
 
 def build(d, cfg):
-    h, out = cfg["hidden"]
-    return EdgeEncoder(SAGEConv(d, h, aggr=cfg["aggregation"]), SAGEConv(h, out, aggr=cfg["aggregation"]), out, cfg)
+    return CollabNet(d, cfg, sage=True)
 
 
-class GraphSAGE(BaseGNN):
-    """GraphSAGE predictor for first co-occurrence."""
+class GraphSAGE(CollabGNN):
     name = "GraphSAGE"
-
     build_encoder = staticmethod(build)

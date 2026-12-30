@@ -7,4 +7,5 @@ class RF(BaseMachineLearning):
     name = "RF"
 
     def build_classifier(self, params):
+        params = {k: v for k, v in params.items() if k != 'pair_features'}
         return RandomForestClassifier(**params)

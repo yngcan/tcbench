@@ -2,6 +2,7 @@
 import numpy as np
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
+from .random import InsufficientNegatives
 
 
 def distances(graph, pairs):
@@ -22,6 +23,6 @@ def draw_close(distance, eligible, size, rng):
         return np.empty(0, dtype=int)
     pool = np.flatnonzero(eligible & np.isfinite(distance) & (distance > 0))
     if len(pool) < size:
-        raise ValueError("Too few reachable negatives for the requested hard quota.")
+        raise InsufficientNegatives("Too few reachable negatives for the requested hard quota.")
     weights = 1. / distance[pool]
     return rng.choice(pool, size, replace=False, p=weights/weights.sum())

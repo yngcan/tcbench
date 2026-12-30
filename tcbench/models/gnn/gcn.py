@@ -1,16 +1,11 @@
-"""Two-layer GCNConv with a symmetric edge prediction head."""
-from ..base import BaseGNN
-from torch_geometric.nn import GCNConv
-from ...nn.encoder import EdgeEncoder
+"""Collab-style GCN for first co-occurrence."""
+from ...nn.collab import CollabGNN, CollabNet
 
 
 def build(d, cfg):
-    h, out = cfg["hidden"]
-    return EdgeEncoder(GCNConv(d, h), GCNConv(h, out), out, cfg)
+    return CollabNet(d, cfg, sage=False)
 
 
-class GCN(BaseGNN):
-    """GCN predictor for first co-occurrence."""
+class GCN(CollabGNN):
     name = "GCN"
-
     build_encoder = staticmethod(build)

@@ -1,5 +1,5 @@
 """Paired input and labeled sample types. Node ids are local to each graph."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import numpy as np
 
 from .graph import Snapshot
@@ -18,9 +18,16 @@ def _pairs(graph, pairs):
 class PairInput:
     graph: Snapshot
     pairs: np.ndarray
+    window: tuple[int, int] | None = field(default=None, kw_only=True)
 
     def __post_init__(self):
         object.__setattr__(self, "pairs", _pairs(self.graph, self.pairs))
+
+        if self.window is not None:
+            start, end = self.window
+            if start != self.graph.year or end < start:
+                raise ValueError("Expected a label window starting at the snapshot cutoff.")
+            object.__setattr__(self, "window", (start, end))
 
     @property
     def shape(self):
@@ -30,11 +37,11 @@ class PairInput:
         return len(self.pairs)
 
     def __getitem__(self, indices):
-        return PairInput(self.graph, np.atleast_2d(self.pairs[indices]))
+        return PairInput(self.graph, np.atleast_2d(self.pairs[indices]), window=self.window)
 
     def to_pyg(self):
         from .converters import to_pyg
-        return to_pyg(self.graph, self.pairs)
+        return to_pyg(self.graph, self.pairs, window=self.window)
 
 
 @dataclass(frozen=True)
@@ -42,6 +49,13 @@ class Samples(PairInput):
     labels: np.ndarray
     sources: np.ndarray | None = None
     ties: np.ndarray | None = None
+
+    def __init__(self, graph, pairs, labels, sources=None, ties=None, window=None):
+        # Retain the public six-position signature while PairInput.window is keyword-only.
+        object.__setattr__(self, "labels", labels)
+        object.__setattr__(self, "sources", sources)
+        object.__setattr__(self, "ties", ties)
+        super().__init__(graph, pairs, window=window)
 
     def __post_init__(self):
         super().__post_init__()
@@ -65,7 +79,7 @@ class Samples(PairInput):
 
     @property
     def X(self):
-        return PairInput(self.graph, self.pairs)
+        return PairInput(self.graph, self.pairs, window=self.window)
 
     @property
     def y(self):
@@ -81,8 +95,9 @@ class Samples(PairInput):
         ids = np.atleast_1d(np.arange(len(self))[indices])
         return Samples(self.graph, self.pairs[ids], self.labels[ids],
                        None if self.sources is None else self.sources[ids],
-                       None if self.ties is None else self.ties[ids])
+                       None if self.ties is None else self.ties[ids], self.window)
 
     def to_pyg(self):
         from .converters import to_pyg
-        return to_pyg(self.graph, self.pairs, self.labels)
+        return to_pyg(self.graph, self.pairs, self.labels, window=self.window,
+                      sources=self.sources, ties=self.ties)

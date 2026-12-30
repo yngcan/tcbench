@@ -14,12 +14,16 @@ class BaseMachineLearning(BasePredictor):
     def _fit(self, train, validation, params):
         from ..features import training_data, pair_features
 
-        model = self.build_classifier(params)
-        model.fit(*training_data(train))
+        options = params.copy()
+        profile = options.pop("pair_features")
+        if profile == "native":
+            profile = "standard14"
+        model = self.build_classifier(options)
+        model.fit(*training_data(train, profile))
         self.estimator_ = model
 
         def predict(graph, pairs):
-            x = pair_features(graph, pairs)
+            x = pair_features(graph, pairs, profile)
             if hasattr(model, "predict_proba"):
                 return model.predict_proba(x)[:, 1]
             return model.decision_function(x)
@@ -34,7 +38,19 @@ class BaseEmbedding(BasePredictor):
 
     def _fit(self, train, validation, params):
         from ..nn.embedding import encode
-        return encode(train, validation, params, self.vectorizers(params))
+        methods = self.vectorizers(params)
+        cache = getattr(self, "_snapshot_cache", None)
+        if cache is not None:
+            # Scoped to one immutable dataset and one fixed embedding configuration.
+            def cached(index, method):
+                def compute(graph):
+                    key = (index, graph.year)
+                    if key not in cache:
+                        cache[key] = method(graph)
+                    return cache[key].copy()  # alignment centers each embedding in place
+                return compute
+            methods = [cached(i, method) for i, method in enumerate(methods)]
+        return encode(train, validation, params, methods)
 
 
 class BaseGNN(BasePredictor):
@@ -46,11 +62,11 @@ class BaseGNN(BasePredictor):
     def _fit(self, train, validation, params):
         from ..nn.encoder import train_encoder
         return train_encoder(train, validation, params, self.build_encoder,
-                             joint_loss=self.joint_loss, augment=self.augment)
+                             joint_loss=self.joint_loss, augment=self.augment, estimator=self)
 
 
 class BaseGraphTransformer(BaseGNN):
-    """Add random walk structural encodings before the attention layers."""
+    """Add snapshot-specific positional or structural encodings before the attention layers."""
     joint_loss = True
 
     @staticmethod
@@ -67,7 +83,7 @@ class BaseAutoEncoder(BasePredictor):
     def _fit(self, train, validation, params):
         from ..nn.autoencoder import train_autoencoder
         return train_autoencoder(train, validation, params, self.build_encoder,
-                                 variational=self.variational)
+                                 variational=self.variational, estimator=self)
 
 
 class BaseSubgraph(BasePredictor):

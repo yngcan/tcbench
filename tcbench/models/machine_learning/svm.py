@@ -11,4 +11,5 @@ class SVM(BaseMachineLearning):
     probabilistic = False
 
     def build_classifier(self, params):
+        params = {k: v for k, v in params.items() if k != 'pair_features'}
         return make_pipeline(StandardScaler(), LinearSVC(**params))

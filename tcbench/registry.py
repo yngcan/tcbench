@@ -34,11 +34,17 @@ GROUPS = {
 }
 
 
-def list_models(family=None):
+def list_models(family=None, *, fusion=None):
     """Return ordered names, optionally restricted to a family."""
     if family is not None and family not in GROUPS.values():
         raise ValueError(f"Unknown family {family}")
-    return tuple(k for k, group in GROUPS.items() if family is None or family == group)
+    names = tuple(k for k, group in GROUPS.items() if family is None or family == group)
+    if fusion is None:
+        return names
+    from .features.fusion import FUSIONS, supported_fusions
+    if not isinstance(fusion, str) or fusion not in FUSIONS:
+        raise ValueError(f"Unknown fusion {fusion!r}. Choose from {tuple(FUSIONS)}.")
+    return tuple(k for k in names if fusion in supported_fusions(k))
 
 
 def model_class(name):

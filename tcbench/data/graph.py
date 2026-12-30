@@ -1,5 +1,5 @@
 """Historical snapshots and stable undirected candidate order."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Sequence
 
 import networkx as nx
@@ -12,12 +12,34 @@ class Snapshot:
     year: int
     g: nx.Graph
     codes: Sequence[str]
+    node_attributes: np.ndarray | None = field(default=None, repr=False, compare=False)
+    dataset_name: str | None = None
 
     def __post_init__(self):
         if self.g.is_directed() or self.g.is_multigraph() or nx.number_of_selfloops(self.g):
             raise ValueError("Expected an undirected simple graph without self-loops.")
         if set(self.g) != set(range(len(self.codes))) or len(set(self.codes)) != len(self.codes):
             raise ValueError("Nodes must index unique codes starting at zero.")
+
+        if self.dataset_name is not None and (
+                not isinstance(self.dataset_name, str) or not self.dataset_name.strip()):
+            raise ValueError("Expected a nonempty dataset name.")
+        if self.node_attributes is not None:
+            x = np.asarray(self.node_attributes)
+            if x.ndim != 2 or x.shape[0] != len(self.codes) or not x.shape[1] or x.dtype.kind not in "biuf":
+                raise ValueError("Node attributes must be a numeric [num_nodes, features] matrix.")
+            with np.errstate(over="ignore", invalid="ignore"):
+                x = np.array(x, dtype=np.float32, copy=True, order="C")
+            if not np.isfinite(x).all():
+                raise ValueError("Node attributes must be finite in float32.")
+            x.setflags(write=False)
+            object.__setattr__(self, "node_attributes", x)
+
+    def with_node_attributes(self, values, *, codes=None):
+        """Attach external columns in local node order, or pass None to remove them."""
+        if codes is not None and tuple(codes) != tuple(self.codes):
+            raise ValueError("Node attributes use a different CPC order.")
+        return replace(self, node_attributes=values)
 
     def to_networkx(self):
         return self.g.copy()
@@ -42,7 +64,7 @@ def get_edges(edges, start_year=None, end_year=None):
     return EdgeTable(edges.codes, edges.rows[mask])
 
 
-def build_graph(edges, weighted=True, *, start_year=None):
+def build_graph(edges, weighted=True, *, start_year=None, dataset_name=None):
     """Use only rows earlier than the forecast. Never add unseen codes."""
     if start_year is None:
         start_year = int(edges.rows[:, 2].max())+1
@@ -58,7 +80,8 @@ def build_graph(edges, weighted=True, *, start_year=None):
     if not active:
         raise ValueError("No historical edges at this forecast date.")
     ids = {u: i for i, u in enumerate(active)}
-    return Snapshot(start_year, nx.relabel_nodes(g, ids), tuple(edges.codes[i] for i in active))
+    return Snapshot(start_year, nx.relabel_nodes(g, ids), tuple(edges.codes[i] for i in active),
+                    dataset_name=dataset_name)
 
 
 def get_candidates(graph):

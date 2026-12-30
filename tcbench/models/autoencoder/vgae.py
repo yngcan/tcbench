@@ -7,10 +7,10 @@ from ..base import BaseAutoEncoder
 class Encoder(nn.Module):
     def __init__(self, d, cfg):
         super().__init__()
-        self.hidden = GCNConv(d, cfg["width"])
+        self.hidden = GCNConv(d, cfg["width"], bias=False)
         self.dropout = nn.Dropout(cfg["dropout"])
-        self.mu = GCNConv(cfg["width"], cfg["dim"])
-        self.logstd = GCNConv(cfg["width"], cfg["dim"])
+        self.mu = GCNConv(cfg["width"], cfg["dim"], bias=False)
+        self.logstd = GCNConv(cfg["width"], cfg["dim"], bias=False)
 
     def forward(self, x, edge_index):
         h = self.dropout(self.hidden(x, edge_index).relu())

@@ -9,4 +9,5 @@ class LR(BaseMachineLearning):
     name = "LR"
 
     def build_classifier(self, params):
+        params = {k: v for k, v in params.items() if k != 'pair_features'}
         return make_pipeline(StandardScaler(), LogisticRegression(**params))

@@ -1,123 +1,153 @@
-"""BUDDY: MinHash / HLL structural counts and propagated node attributes."""
-from ..base import BaseSubgraph
-import networkx as nx
-import numpy as np
-from scipy.sparse import csr_matrix
+"""BUDDY and ELPH readouts with an optional ID/SIGN path for DDI checks."""
 import torch
 from torch import nn
+from torch.nn import functional as F
+from torch_geometric.nn import GCNConv
+from torch_geometric.nn.conv.gcn_conv import gcn_norm
 
+from ..base import BaseSubgraph
+from ...data.converters import to_sparse, edge_index
 from ...nn.encoder import node_features
-from ...nn.neural import batch, optimize, update
+from ...nn.text import adapt, adapted_width, attach_text
+from ...nn.pair import PairTransform, readout
+from .training import fit_epochs, part
+from .sketch import Sketch, REVERSE
 
 
-def estimate(reg):
-    m = reg.shape[-1]
-    raw = (.7213/(1+1.079/m))*m*m/np.exp2(-reg.astype(np.float32)).sum(-1)
-    zero = (reg == 0).sum(-1)
-    return np.where((zero > 0) & (raw < 2.5*m), m*np.log(m/zero.clip(min=1)), raw)
+def transition(edges, n, weight=None):
+    ix, val = gcn_norm(edges, weight, num_nodes=n)
+    return torch.sparse_coo_tensor(ix, val, (n, n)).coalesce()
 
 
-def sketch(ball, rng, cfg):
-    P = cfg["minhash"]
-    REG = cfg["hll_registers"]
-    n = len(ball[0])
-    if any(not row.any() for row in ball[0]):
-        raise ValueError("BUDDY requires a graph without isolates.")
-    hsh = np.stack([rng.permutation(n) for _ in range(P)], axis=1).astype(np.int32)
-    buckets = rng.integers(REG, size=n)
-    rho = rng.geometric(.5, n).clip(1, cfg["hll_max_rank"])
-    hll = np.zeros((n, REG), np.int8)
-    hll[np.arange(n), buckets] = rho
-    # 2-hop balls come from Boolean sparse propagation. Extrema commute with the union.
-    return [(np.array([hsh[b].min(0) for b in B]), np.array([hll[b].max(0) for b in B])) for B in ball]
-
-
-def intersect(x, y, u, v):
-    jac = (x[0][u] == y[0][v]).mean(-1)
-    union = estimate(np.maximum(x[1][u], y[1][v]))
-    return jac*union
-
-
-def counts(ij, ball, sk):
-    a, b = ij.T
-    linked = ball[1][a, b].astype(float)
-    x, y = sk
-    c11, c12, c21, c22 = [intersect(i, j, a, b) for i, j in [(x, x), (x, y), (y, x), (y, y)]]
-    S = [estimate(i[1]) for i in sk]
-    # Shell intersections via 2-D differences, and residual counts outside the other 2-ball
-    raw = np.column_stack([c11, c12-c11, c21-c11, c22-c12-c21+c11,
-                           S[0][a]-c12, S[0][b]-c21, S[1][a]-S[0][a]-c22+c12-linked, S[1][b]-S[0][b]-c22+c21-linked])
-    return raw.clip(min=0)
-
-
-def prep(s, x, cfg):
-    A = csr_matrix(nx.to_scipy_sparse_matrix(s.g, nodelist=range(
-        len(s.g)), format='csr', weight=None, dtype=float))
-    H = A.toarray() > 0
-    T = (A+A@A).toarray() > 0
-    np.fill_diagonal(T, False)
-    balls = [H, T if cfg["hops"] == 2 else H]
-    values = [x]
-    for d in range(cfg["hops"]):
-        values.append((A@values[-1])/np.asarray(A.sum(1)).clip(min=1))
-
-    return torch.tensor(np.column_stack(values), dtype=torch.float), balls, sketch(balls, np.random.default_rng(cfg["seed"]+s.year), cfg)
-
-
-class Buddy(nn.Module):
-    def __init__(self, d, cfg):
-        w = cfg["width"]
+class IDSign(nn.Module):
+    def __init__(self, n, w, dropout):
         super().__init__()
-        self.structure = cfg["use_structure"]
-        self.project = nn.Sequential(nn.Linear(d, w), nn.ReLU(), nn.Dropout(cfg["dropout"]))
-        self.sf = nn.Sequential(nn.Linear(8, w), nn.ReLU(), nn.Dropout(cfg["dropout"]))
-        self.final = nn.Sequential(nn.Linear(w*2, w), nn.ReLU(),
-                                   nn.Dropout(cfg["dropout"]), nn.Linear(w, 1))
+        self.embedding = nn.Embedding(n, w)
+        nn.init.xavier_uniform_(self.embedding.weight)
+        self.lins = nn.ModuleList([nn.Linear(w, w) for _ in range(3)])
+        self.bns = nn.ModuleList([nn.BatchNorm1d(w) for _ in range(3)])
+        self.lin_out = nn.Linear(3*w, w)
+        self.dp = nn.Dropout(dropout)
 
-    def forward(self, x, p, s):
-        z = self.project(x)
-        a, b = p.T
-        h = z[a]*z[b]
-        def score(v): return self.final(torch.cat([h, self.sf(v)*float(self.structure)], dim=1))
-        return ((score(s)+score(s[:, [0, 2, 1, 3, 5, 4, 7, 6]]))*.5).flatten()
+    def forward(self, edges):
+        x = self.embedding.weight
+        mat = transition(edges, len(x))
+        parts = []
+        for k in range(3):
+            if k:
+                x = torch.sparse.mm(mat, x)
+            parts.append(self.dp(self.bns[k](self.lins[k](x)).relu()))
+        return self.lin_out(torch.cat(parts, dim=1))
+
+
+def norm(bn, x):
+    if bn.training and len(x) == 1:
+        return F.batch_norm(x, bn.running_mean, bn.running_var, bn.weight, bn.bias, False)
+    return bn(x)
+
+
+class SketchNetwork(nn.Module):
+    def __init__(self, d, cfg, *, elph, num_ids=None):
+        super().__init__()
+        w = cfg['width']
+        self.elph = elph
+        self.hops = cfg['hops']
+        self.structure = cfg.get('use_structure', True)
+        self.normalized = not elph and cfg.get('add_normed_features', False)
+        dim = self.hops * (self.hops+2) * (2 if self.normalized else 1)
+        self.label_lin_layer = nn.Linear(dim, dim)
+        self.bn_labels = nn.BatchNorm1d(dim)
+        self.feature_dp = nn.Dropout(cfg['dropout'])
+        self.label_dp = nn.Dropout(cfg['head_dropout'])
+        if num_ids is not None:
+            self.sign = IDSign(num_ids, w, cfg['dropout'])
+            self.lin_emb = nn.Linear(w, w)
+            self.lin_emb_out = nn.Linear(w, w)
+            self.bn_embs = nn.BatchNorm1d(w)
+        else:
+            if elph:
+                self.convs = nn.ModuleList([GCNConv(d if k == 0 else w, w)
+                                            for k in range(self.hops)])
+            else:
+                self.lin_feat = nn.Linear(d, w)
+            self.lin_out = nn.Linear(w, w)
+            self.bn_feats = nn.BatchNorm1d(w)
+        self.final = nn.Sequential(nn.Linear(w + dim, 1))
+
+    def encode(self, x, edges, weight=None):
+        if hasattr(self, 'sign'):
+            return self.sign(edges)
+        x = adapt(self, x)
+        if self.elph:
+            for conv in self.convs:
+                x = self.feature_dp(conv(x, edges))
+            return x
+        return torch.sparse.mm(transition(edges, len(x), weight), x)
+
+    def score(self, z, p, sf, degree, explicit=None, *, symmetric=True):
+        u, v = p.T
+        if symmetric:
+            sf = torch.cat([sf, sf[:, REVERSE[self.hops]]])
+        if self.normalized:
+            scale = (degree[u] * degree[v]).sqrt()[:, None]
+            if symmetric:
+                scale = scale.repeat(2, 1)
+            scaled = torch.nan_to_num(sf / scale, nan=0., posinf=0., neginf=0.)
+            sf = torch.cat([sf, scaled], dim=1)
+        h = self.label_dp(norm(self.bn_labels, self.label_lin_layer(sf)).relu())
+        if symmetric:
+            left, right = h.chunk(2)
+            h = (left + right) / 2
+        x = z[p]
+        if hasattr(self, 'sign'):
+            x = self.lin_emb(x)
+            a = norm(self.bn_embs, self.lin_emb_out(x[:, 0]*x[:, 1]))
+        else:
+            if not self.elph:
+                x = self.lin_feat(x)
+            a = norm(self.bn_feats, self.lin_out(x[:, 0]*x[:, 1]))
+        rep = torch.cat([h * float(self.structure), self.feature_dp(a.relu())], 1)
+        return readout(self, self.final, rep, explicit)
 
 
 class BUDDY(BaseSubgraph):
-    """BUDDY predictor for first co-occurrence."""
-    name = "BUDDY"
+    name = 'BUDDY'
 
     def _fit(self, train, validation, cfg):
-        if cfg["hops"] not in (1, 2):
-            raise ValueError("BUDDY supports one or two hops.")
         features = node_features(train, cfg)
-        blocks = [prep(w.graph, features(w.graph), cfg) for w in train]
-        raw = [np.log1p(counts(w.pairs, b[1], b[2])) for w, b in zip(train, blocks)]
-        scale = np.sqrt(np.mean(np.vstack(raw)**2, axis=0)).clip(min=cfg["scale_floor"])
-        for i, j in [(1, 2), (4, 5), (6, 7)]:
-            scale[[i, j]] = scale[[i, j]].mean()
-        xs = [(b[0], torch.tensor(w.pairs), torch.tensor(r/scale, dtype=torch.float))
-              for b, w, r in zip(blocks, train, raw)]
-        y = torch.tensor(np.concatenate([w.labels for w in train]), dtype=torch.float)
-        torch.manual_seed(cfg["seed"])
-        net = Buddy(xs[0][0].shape[1], cfg)
+        extra = PairTransform(train, cfg)
 
-        def block(b, pairs):
-            x, balls, sk = b
-            sf = np.log1p(counts(pairs, balls, sk))/scale
-            return x, torch.tensor(pairs), torch.tensor(sf, dtype=torch.float)
+        def prepare(g):
+            a = to_sparse(g, weighted=False)
+            return (torch.tensor(features(g), dtype=torch.float32), edge_index(g),
+                    Sketch(a, cfg), torch.tensor(a.getnnz(axis=1), dtype=torch.float32))
 
+        def block(w):
+            x, edges, sketch, degree = prepare(w.graph)
+            return (x, edges, degree, torch.tensor(w.pairs), sketch.features(w.pairs),
+                    extra(w.graph, w.pairs))
+
+        blocks = [block(w) for w in train]
         if validation is not None:
-            valid = block(prep(validation.graph, features(
-                validation.graph), cfg), validation.pairs)
+            hold = block(validation)
+        torch.manual_seed(cfg['seed'])
+        d = adapted_width(blocks[0][0].size(1), cfg)
+        net = attach_text(SketchNetwork(d, cfg, elph=self.name == 'ELPH'), cfg)
+        extra.attach(net, net.final)
 
-        def step(opt):
-            update(opt, torch.cat([net(*x) for x in xs]), y)
+        def logits(data, ix):
+            x, edges, degree, p, sf, e = data
+            return net.score(net.encode(x, edges), p[ix], sf[ix], degree, part(e, ix))
 
-        epoch = optimize(net, cfg, step, validation, lambda: net(*valid).sigmoid().numpy())
+        epoch = fit_epochs(self, net, cfg, train, validation, lambda i, ix: logits(blocks[i], ix),
+                           lambda: logits(hold, slice(None)).sigmoid().numpy())
 
         @torch.no_grad()
         def predict(graph, pairs):
-            b = prep(graph, features(graph), cfg)
-            return batch(lambda p: net(*block(b, p)).sigmoid().numpy(), pairs, cfg["predict_batch"])
+            x, edges, sketch, degree = prepare(graph)
+            z = net.encode(x, edges)
+            return extra.batches(graph, pairs, cfg['predict_batch'],
+                                 lambda p, e: net.score(z, torch.tensor(p), sketch.features(p), degree, e))
 
+        predict.network = net
         return predict, epoch

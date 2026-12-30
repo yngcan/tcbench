@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=65", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tcbench"
+version = "0.84"
+readme = "README.md"
+description = "Pairwise technology convergence predictors for historical CPC graphs"
+requires-python = ">=3.10"
+dependencies = ["joblib>=1.2", "numpy>=1.22,<2", "networkx>=2.6,<3", "scipy>=1.8,<1.14", "scikit-learn>=1.2,<1.6"]
+
+[project.urls]
+Repository = "https://github.com/yngcan/tcbench"
+
+[project.optional-dependencies]
+walks = ["gensim>=4.3.2,<4.4", "scipy<1.13"]
+neural = ["torch>=2.1,<2.4", "torch-geometric>=2.4,<2.6", "pandas>=1.3,<3", "datasketch==1.6.5"]
+boost = ["xgboost>=1.7,<2"]
+all = ["gensim>=4.3.2,<4.4", "scipy<1.13", "torch>=2.1,<2.4", "torch-geometric>=2.4,<2.6", "pandas>=1.3,<3", "datasketch==1.6.5", "xgboost>=1.7,<2"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["tcbench*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+tcbench = ["nn/LICENSE-OGB", "configs/*.json"]
